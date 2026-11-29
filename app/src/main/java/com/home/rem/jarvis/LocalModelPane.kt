@@ -34,7 +34,7 @@ internal fun LocalModelPane(model: LocalModel, back: () -> Unit) {
     ScreenHeader("Offline AI", back)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Qwen2.5 0.5B", style = MaterialTheme.typography.titleLarge)
-        Text("Optional model for free-form chat. After installation, replies stay on this phone. TV controls work without the model.",
+        Text("Interprets TV requests and troubleshooting questions offline. Short, direct commands work without the model.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!model.supported) {
             Text("This installation cannot run the model. It requires a 64-bit Android runtime. Voice and TV commands are still available.")
@@ -44,7 +44,7 @@ internal fun LocalModelPane(model: LocalModel, back: () -> Unit) {
             OutlinedButton(model::cancelInstallation, Modifier.fillMaxWidth()) { Text("Cancel installation") }
         } else if (model.installed) {
             Text("Installed on this phone", color = MaterialTheme.colorScheme.primary)
-            Text("Return to chat and ask a short question. Replies can take longer on older phones.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Try “Put the television to sleep” or “Where do I find the TV’s MAC address?”", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { removing = true }, enabled = !model.replying, modifier = Modifier.fillMaxWidth()) { Text("Remove model") }
         } else {
             Text("491 MB download. Use Wi‑Fi and keep at least 550 MB free.", color = MaterialTheme.colorScheme.onSurfaceVariant)

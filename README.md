@@ -1,8 +1,8 @@
 # Jarvis
 
-Jarvis is an Android TV assistant with a dark chat interface, Wi-Fi wake, and optional hands-free voice commands. It uses Kotlin and Jetpack Compose. TV commands, speech recognition, and optional chat inference run locally. Google TV remains the manual remote for navigation and volume.
+Jarvis is an Android TV assistant with a dark chat interface, Wi-Fi wake, and optional hands-free voice commands. It uses Kotlin and Jetpack Compose. TV commands, speech recognition, and optional language interpretation run locally. Google TV remains the manual remote for navigation and volume.
 
-[Download Jarvis 1.0](https://github.com/sam02324/HOME-REM/releases/download/v1.0.0/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses and pairing. Android may require uninstalling an older APK that used a different signing key.
+[Download Jarvis 1.1](https://github.com/sam02324/HOME-REM/releases/download/v1.1.0/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses, pairing and any installed model. Android may require uninstalling an older APK that used a different signing key.
 
 ## Set up a TV
 
@@ -13,11 +13,13 @@ Jarvis is an Android TV assistant with a dark chat interface, Wi-Fi wake, and op
 
 Type **Check connection** to test reachability. A responding port cannot confirm that the picture is on. After a Wi-Fi interruption, the next command opens a fresh connection. If the router assigns a different TV IP, update it in Settings. Network checks and commands use the home Wi-Fi and do not require internet access.
 
-## Add optional chat AI
+## Use natural-language TV requests
 
 In **Settings → Offline AI**, check the phone’s compatibility and choose **Download model**. Jarvis uses [Qwen2.5 0.5B Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf) with [llama.cpp](https://github.com/ggml-org/llama.cpp). The 491 MB model download is separate from the APK. Keep at least 550 MB free for installation. You can also import the linked model file.
 
-Inference needs a 64-bit Android installation and enough available memory. On an older phone, try a short question with the microphone listener paused. Chat replies are generated locally and cannot execute TV actions. Fixed TV commands work without the model. Chat history is stored on the phone and can be cleared in Settings. Voice still uses the bundled [Vosk model](https://alphacephei.com/vosk/android).
+Try “Put the television to sleep”, “Can you see my Vu on Wi-Fi?”, or “Where do I find the TV’s MAC address?” Jarvis interprets these requests locally. It asks before carrying out an inferred power action and gives setup instructions or checks the actual connection for troubleshooting. Exact typed commands, voice commands and claps stay on the fast path and work without the model.
+
+Inference needs a 64-bit Android installation and enough available memory. On an older phone, use short requests, or pause the microphone listener while Jarvis interprets a request. Chat history is stored on the phone and can be cleared in Settings. Voice uses the bundled [Vosk model](https://alphacephei.com/vosk/android).
 
 ## Compatibility confirmed during development
 
@@ -28,6 +30,6 @@ Inference needs a 64-bit Android installation and enough available memory. On an
 
 ## Build from source
 
-Use Java 17, Android SDK 36, NDK r26d, CMake, Ninja, and Python 3.12 or newer. Build the ARM64 model engine with `python tools/build_local_model.py --ndk <ndk-directory>`, then run `./gradlew :app:assembleRelease :app:lintRelease :app:testDebugUnitTest`. The APK packages the offline voice model and the native chat engine. It does not package the Qwen weights. The release workflow signs the APK with the same Jarvis key used by prior signed APKs.
+Use Java 17, Android SDK 36, NDK r26d, CMake, Ninja, and Python 3.12 or newer. Build the ARM64 model engine with `python tools/build_local_model.py --ndk <ndk-directory>`, then run `./gradlew :app:assembleRelease :app:lintRelease :app:testDebugUnitTest`. The APK packages the offline voice model and the native language engine. Download the Qwen weights separately. The release workflow signs the APK with the same Jarvis key used by prior signed APKs.
 
 For an x86-64 emulator, add `--abi x86_64` when building the engine and pass `-PjarvisEmulator` to `:app:assembleDebug`.

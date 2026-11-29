@@ -26,7 +26,7 @@ bool stopped(void *opaque) {
 }
 
 void ensure_running(Request &request) {
-    if (stopped(&request)) throw std::runtime_error("Reply stopped or ran out of time.");
+    if (stopped(&request)) throw std::runtime_error("TV request timed out.");
 }
 
 std::string bytes(JNIEnv *env, jbyteArray value) {
@@ -42,7 +42,7 @@ void raise(JNIEnv *env, const char *message) {
     if (error) env->ThrowNew(error, message);
 }
 
-std::string reply(const std::string &path, const std::string &text, Request &request, int threads) {
+std::string classify(const std::string &path, const std::string &text, Request &request, int threads) {
     std::call_once(setup_once, [] { llama_backend_init(); });
     auto model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0;
@@ -65,8 +65,8 @@ std::string reply(const std::string &path, const std::string &text, Request &req
     llama_set_abort_callback(ctx.get(), stopped, &request);
     const auto *vocab = llama_model_get_vocab(model.get());
     const std::string prompt =
-        "<|im_start|>system\nYou are Jarvis, a concise home TV assistant. You answer in plain language. "
-        "You cannot see or control the TV from a chat reply. Never claim to have executed a command.<|im_end|>\n"
+        "<|im_start|>system\nClassify TV request, one letter only: W=start watching, S=turn off or sleep, "
+        "C=connection, U=setup or IP/MAC, P=pairing, N=wake problem, X=other or unclear.<|im_end|>\n"
         "<|im_start|>user\n" + text + "<|im_end|>\n<|im_start|>assistant\n";
     std::vector<llama_token> tokens(320);
     const auto count = llama_tokenize(vocab, prompt.data(), static_cast<int>(prompt.size()), tokens.data(),
@@ -80,13 +80,16 @@ std::string reply(const std::string &path, const std::string &text, Request &req
     const std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(llama_sampler_init_greedy(), llama_sampler_free);
     if (!sampler) throw std::runtime_error("Couldn’t start the local model reply.");
     std::string answer;
-    for (int i = 0; i < 88; i++) {
-        if (stopped(&request)) break;
+    for (int i = 0; i < 4; i++) {
+        ensure_running(request);
         auto token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
         if (llama_vocab_is_eog(vocab, token)) break;
         std::array<char, 256> piece{};
         const int size = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, false);
-        if (size > 0) answer.append(piece.data(), size);
+        if (size > 0) {
+            answer.append(piece.data(), size);
+            if (answer.find_first_not_of(" \t\r\n") != std::string::npos) break;
+        }
         if (llama_decode(ctx.get(), llama_batch_get_one(&token, 1)) != 0) break;
     }
     if (answer.empty()) ensure_running(request);
@@ -97,9 +100,9 @@ std::string reply(const std::string &path, const std::string &text, Request &req
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_home_rem_jarvis_NativeModel_infer(JNIEnv *env, jobject, jbyteArray path, jbyteArray prompt, jint id, jint threads) {
     try {
-        Request request{id, Clock::now() + std::chrono::seconds(90)};
+        Request request{id, Clock::now() + std::chrono::seconds(35)};
         ensure_running(request);
-        const auto result = reply(bytes(env, path), bytes(env, prompt), request, threads);
+        const auto result = classify(bytes(env, path), bytes(env, prompt), request, threads);
         auto output = env->NewByteArray(static_cast<jsize>(result.size()));
         if (output) env->SetByteArrayRegion(output, 0, static_cast<jsize>(result.size()), reinterpret_cast<const jbyte *>(result.data()));
         return output;

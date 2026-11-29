@@ -41,9 +41,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private enum class Screen { Chat, Settings, Model }
-private val wakePhrases = setOf("wake tv", "wake the tv", "turn on the tv", "turn on tv", "turn it on", "tv on", "turn the tv on")
-private val sleepPhrases = setOf("turn off the tv", "turn off tv", "turn the tv off", "turn it off", "tv off", "standby")
-private val connectionPhrases = setOf("check tv", "check connection", "is the tv connected", "why won’t it wake", "why won't it wake")
+private const val tvHelp = "Try “Wake TV”, “Turn off the TV”, “Check connection”, or “Set up TV”. Use the Google TV remote for apps and volume."
 
 @Composable
 internal fun JarvisApp(
@@ -56,6 +54,7 @@ internal fun JarvisApp(
     var screen by rememberSaveable { mutableStateOf(Screen.Chat) }
     var draft by rememberSaveable { mutableStateOf("") }
     var pairing by remember { mutableStateOf<WakeTarget?>(null) }
+    var proposedPower by remember { mutableStateOf<TvRequest?>(null) }
     var pending by remember { mutableStateOf(false) }
     var savedVersion by remember { mutableIntStateOf(0) }
     val target = remember(savedVersion) { settings.target }
@@ -63,49 +62,94 @@ internal fun JarvisApp(
     val focus = LocalFocusManager.current
     val model = remember { LocalModel.get(context) }
 
+    val result: (String) -> Unit = { response ->
+        pending = false
+        Conversation.add(response)
+    }
+
+    fun runRequest(request: TvRequest) {
+        val selected = settings.target
+        when (request) {
+            TvRequest.Setup -> result(
+                "Connect both devices to the same Wi‑Fi. On the TV, find its IP and Wi‑Fi MAC in Network & Internet or About → Status. Enter both in Jarvis Settings, then tap Save TV settings."
+            )
+            TvRequest.PairingHelp -> result(
+                "Turn the TV on. In Jarvis Settings, save the TV’s addresses, then tap Pair TV. Enter the six characters on the TV. If no code appears, type “Check connection”."
+            )
+            TvRequest.WakeHelp -> result(
+                "On the Vu, enable Wake on Wireless Network and confirm the Wi‑Fi MAC in Jarvis Settings. Try “Wake TV” from standby. If the TV stayed offline after a power cut, turn it on with the physical remote and check Wi‑Fi."
+            )
+            TvRequest.Connection -> if (selected == null) {
+                val status = if (model.isReady) "Offline AI is installed. " else ""
+                result("${status}The TV still needs setup. Add its IP and Wi‑Fi MAC in Jarvis Settings, then try “Check connection”.")
+            } else {
+                pending = true
+                checkTv(selected.address.hostAddress.orEmpty(), result)
+            }
+            TvRequest.Wake, TvRequest.Standby -> when {
+                selected == null -> {
+                    result("Save the TV’s IP and Wi‑Fi MAC address in Settings first.")
+                    screen = Screen.Settings
+                }
+                request == TvRequest.Wake -> {
+                    pending = true
+                    TvWake.request(context, selected, result)
+                }
+                !TvStandby.paired(context, selected) -> {
+                    result("Pair Jarvis with your TV, then send that command again.")
+                    pairing = selected
+                }
+                else -> {
+                    pending = true
+                    TvStandby.request(context, selected, result)
+                }
+            }
+        }
+    }
+
     fun send(value: String) {
         val message = value.trim()
-        if (message.isEmpty() || pending) return
+        if (message.isEmpty() || pending || model.replying) return
         focus.clearFocus()
         draft = ""
         Conversation.add(message, true)
-        val command = message.lowercase().trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
-        val result: (String) -> Unit = { response ->
-            pending = false
-            Conversation.add(response)
-        }
+        val command = TvRequest.normalize(message)
+        val direct = TvRequest.direct(command)
+        val implied = TvRequest.impliedPower(command)
         when {
-            command in wakePhrases || command in sleepPhrases || command in connectionPhrases -> {
-                if (target == null) {
-                    result("Save the TV’s IP and Wi‑Fi MAC address in Settings first.")
-                    screen = Screen.Settings
-                } else when {
-                    command in wakePhrases -> {
-                        pending = true
-                        TvWake.request(context, target, result)
-                    }
-                    command in connectionPhrases -> {
-                        pending = true
-                        checkTv(target.address.hostAddress.orEmpty(), result)
-                    }
-                    !paired -> {
-                        result("Pair Jarvis with your TV, then send that command again.")
-                        pairing = target
-                    }
-                    else -> {
-                        pending = true
-                        TvStandby.request(context, target, result)
-                    }
-                }
-            }
+            direct != null -> runRequest(direct)
+            implied != null -> proposedPower = implied
             command.startsWith("check tv ") && localIpv4(command.removePrefix("check tv ")) != null -> {
                 pending = true
                 checkTv(command.removePrefix("check tv "), result)
             }
-            model.isReady -> {
-                model.reply(message) { response -> Conversation.add(response) }
+            TvRequest.needsManualRemote(command) -> result("Use the Google TV remote for apps, channels, inputs and volume.")
+            model.isReady && TvRequest.concernsTv(command) -> {
+                model.interpret(message) { outcome ->
+                    outcome.fold(
+                        onSuccess = { request ->
+                            when (request) {
+                                TvRequest.Wake, TvRequest.Standby -> if (!TvRequest.canSuggestPower(command)) {
+                                    result(tvHelp)
+                                } else if (screen == Screen.Chat) {
+                                    proposedPower = request
+                                }
+                                null -> result(tvHelp)
+                                else -> runRequest(request)
+                            }
+                        },
+                        onFailure = { error ->
+                            val hint = when (val issue = error.message) {
+                                "Stopped." -> issue
+                                "TV request timed out." -> "$issue $tvHelp"
+                                else -> issue?.takeIf { it.startsWith("Memory is low.") }
+                            }
+                            result(hint ?: "Couldn’t interpret that request. $tvHelp")
+                        },
+                    )
+                }
             }
-            else -> result("Try “Wake TV”, “Turn off the TV” or “Check connection”. For free-form replies, set up Offline AI in Settings.")
+            else -> result(tvHelp)
         }
     }
 
@@ -118,7 +162,7 @@ internal fun JarvisApp(
                         draft = draft,
                         setDraft = { draft = it.take(700) },
                         pending = pending || model.replying,
-                        sendEnabled = !pending,
+                        sendEnabled = !pending && !model.replying,
                         stopReply = if (model.replying) model::stopReply else null,
                         ready = target != null,
                         openSettings = { focus.clearFocus(); screen = Screen.Settings },
@@ -141,6 +185,18 @@ internal fun JarvisApp(
                 }
             }
         }
+    }
+
+    proposedPower?.let { request ->
+        val label = if (request == TvRequest.Wake) "Wake TV" else "Turn off TV"
+        AlertDialog(
+            onDismissRequest = { proposedPower = null },
+            title = { Text(if (request == TvRequest.Wake) "Wake the TV?" else "Turn off the TV?") },
+            dismissButton = { TextButton(onClick = { proposedPower = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = { proposedPower = null; runRequest(request) }) { Text(label) }
+            },
+        )
     }
 
     pairing?.let { selected ->
@@ -235,7 +291,7 @@ private fun ChatPane(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         Text("Working…", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        if (stopReply != null) TextButton(onClick = stopReply) { Text("Stop reply") }
+                        if (stopReply != null) TextButton(onClick = stopReply) { Text("Stop") }
                     }
                 }
             }

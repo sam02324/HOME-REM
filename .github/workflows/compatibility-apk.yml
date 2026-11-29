@@ -55,4 +55,4 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" jarvis.apk --verify-tag \
             --title "Jarvis ${GITHUB_REF_NAME#v}" \
-            --notes 'Dark chat interface with dedicated settings, continuous listening, wake-only claps, and offline voice. Optional Qwen chat runs on compatible 64-bit Android phones after a separate model download. Install over the prior signed Jarvis APK to keep your TV setup.'
+            --notes 'Local TV control with wake-only claps, offline voice, and optional on-device interpretation of typed TV requests. Install over the prior signed Jarvis APK to keep your TV setup and installed model.'

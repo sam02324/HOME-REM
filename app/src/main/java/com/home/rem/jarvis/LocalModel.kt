@@ -95,7 +95,7 @@ internal class LocalModel private constructor(private val context: Context) {
             main.post {
                 installing = false
                 installed = model.isFile
-                notice = if (outcome.isSuccess) "Model installed. Replies now run on this phone."
+                notice = if (outcome.isSuccess) "Model installed. Jarvis can now interpret TV requests offline."
                     else if (cancelInstall) "Model installation cancelled."
                     else outcome.exceptionOrNull()?.let {
                         if (it is IllegalArgumentException || it is IllegalStateException) it.message
@@ -130,35 +130,26 @@ internal class LocalModel private constructor(private val context: Context) {
         } else notice = "Couldn’t remove the model."
     }
 
-    fun reply(prompt: String, result: (String) -> Unit) {
-        if (!isReady) { result("Install the optional model in Offline AI settings first."); return }
-        if (replying) { result("Jarvis is already working on a reply. You can stop it and try again."); return }
+    fun interpret(prompt: String, result: (Result<TvRequest?>) -> Unit) {
+        if (!isReady || replying) return
         val info = ActivityManager.MemoryInfo()
         context.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
         if (info.lowMemory || info.availMem < 512L * 1024 * 1024) {
-            result("There isn’t enough free memory for a local reply. Close other apps or pause offline voice and try again.")
+            result(Result.failure(IllegalStateException("Memory is low. Try “Wake TV”, “Turn off the TV”, or “Check connection”.")))
             return
         }
         val id = ++requestId
-        val threads = if (ClapSession.listening) 1 else 2
-        val previous = Conversation.messages.dropLast(1).takeLast(4).joinToString("\n") { message ->
-            "${if (message.fromUser) "User" else "Jarvis"}: ${message.text.take(100)}"
-        }
-        val contextual = if (previous.isBlank()) prompt.take(670)
-            else "Recent conversation:\n$previous\nCurrent question: ${prompt.take(490)}"
+        val threads = if (ClapSession.listening) 2 else 3
         replying = true
         worker.execute {
             val answer = runCatching {
-                val plain = contextual.replace("<|im_start|>", "").replace("<|im_end|>", "")
-                NativeModel.infer(model.absolutePath.encodeToByteArray(), plain.encodeToByteArray(), id, threads)
-                    .decodeToString().trim().ifEmpty { "The model didn’t produce a reply. Try a shorter question." }
-            }.getOrElse { error ->
-                if (error is IllegalStateException) error.message.orEmpty()
-                else "The local model couldn’t answer on this phone. TV commands are still available."
+                val plain = prompt.take(420).replace("<|im_start|>", "").replace("<|im_end|>", "")
+                val code = NativeModel.infer(model.absolutePath.encodeToByteArray(), plain.encodeToByteArray(), id, threads)
+                TvRequest.interpreted(code.decodeToString())
             }
             main.post {
                 replying = false
-                result(if (lastCancelled == id) "Local reply stopped." else answer)
+                result(if (lastCancelled == id) Result.failure(IllegalStateException("Stopped.")) else answer)
             }
         }
     }
