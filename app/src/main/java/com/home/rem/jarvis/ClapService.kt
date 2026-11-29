@@ -1,6 +1,7 @@
 package com.home.rem.jarvis
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,73 +22,79 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.util.concurrent.ArrayBlockingQueue
 
 internal object ClapSession {
     var listening by mutableStateOf(false)
     var detections by mutableStateOf(0)
     var problem by mutableStateOf<String?>(null)
-    var wakeFeedback by mutableStateOf<String?>(null)
     var voiceStatus by mutableStateOf<String?>(null)
-    var sensitivity by mutableStateOf(0.4f)
-        private set
-
-    @Volatile var sampleSensitivity = 0.4f
-        private set
-
-    fun adjust(value: Float) {
-        sensitivity = value
-        sampleSensitivity = value
-    }
 }
 
 class ClapService : Service() {
     private val main = Handler(Looper.getMainLooper())
-    private val wakeSettings by lazy { WakeSettings(this) }
+    private val settings by lazy { WakeSettings(this) }
     @Volatile private var running = false
+    @Volatile private var sensitivity = 0.4f
+    @Volatile private var voiceWorker: VoiceWorker? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var lastClapWake = -30_000L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    @SuppressLint("WakelockTimeout") // The user can stop the foreground listener at any time. onDestroy releases this lock.
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (running) return START_NOT_STICKY
-        try {
-            val notification = notification(wakeSettings.voiceEnabled)
-            if (Build.VERSION.SDK_INT >= 30) {
-                startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            } else {
-                startForeground(1, notification)
-            }
-            val power = getSystemService(PowerManager::class.java)
-            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Jarvis:clap-test").apply {
-                setReferenceCounted(false)
-                acquire(60 * 60 * 1000L)
-            }
-        } catch (_: SecurityException) {
-            ClapSession.problem = "Allow microphone access and start the test from the open app."
+        if (running) {
+            refreshFeatures()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == RELOAD) {
             stopSelf()
             return START_NOT_STICKY
         }
-
+        try {
+            val ongoing = notification()
+            if (Build.VERSION.SDK_INT >= 30) {
+                startForeground(1, ongoing, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else startForeground(1, ongoing)
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Jarvis:listener").apply { acquire() }
+        } catch (_: SecurityException) {
+            ClapSession.problem = "Allow microphone access and start listening from the open app."
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        Conversation.initialize(this)
         ClapSession.problem = null
-        ClapSession.wakeFeedback = null
-        ClapSession.voiceStatus = if (wakeSettings.voiceEnabled) "Loading offline voice…" else null
         ClapSession.detections = 0
         ClapSession.listening = true
         running = true
+        refreshFeatures()
         Thread(::capture, "Jarvis microphone").start()
         return START_NOT_STICKY
     }
 
+    private fun refreshFeatures() {
+        sensitivity = settings.clapSensitivity
+        if (settings.voiceEnabled && voiceWorker == null) {
+            ClapSession.voiceStatus = "Loading offline voice…"
+            voiceWorker = VoiceWorker().also { it.thread.start() }
+        } else if (!settings.voiceEnabled) {
+            voiceWorker?.thread?.interrupt()
+            voiceWorker = null
+            ClapSession.voiceStatus = null
+        }
+    }
+
     private fun capture() {
-        var voice: OfflineVoice? = null
         try {
-            check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            if (wakeSettings.voiceEnabled) voice = startVoice()
-            if (!running) return
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                throw SecurityException("Microphone permission was revoked")
+            }
             val rate = 16_000
             val channels = AudioFormat.CHANNEL_IN_MONO
             val format = AudioFormat.ENCODING_PCM_16BIT
@@ -99,111 +106,135 @@ class ClapService : Service() {
                 check(audio.state == AudioRecord.STATE_INITIALIZED)
                 audio.startRecording()
                 check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                val detector = ClapDetector()
                 val frame = ShortArray(rate / 100)
-                val deadline = SystemClock.elapsedRealtime() + 60 * 60 * 1000L
+                val block = ShortArray(frame.size * 4) // Read and feed voice in 40 ms blocks; claps still use 10 ms frames.
+                val detector = ClapDetector()
                 var offset = 0
                 var heardMs = 0L
-                while (running && SystemClock.elapsedRealtime() < deadline) {
-                    val read = audio.read(frame, offset, frame.size - offset)
+                while (running) {
+                    val read = audio.read(block, offset, block.size - offset)
+                    if (!running) break
                     check(read > 0)
                     offset += read
-                    if (offset == frame.size) {
-                        offset = 0
+                    if (offset != block.size) continue
+                    offset = 0
+                    for (index in block.indices step frame.size) {
+                        block.copyInto(frame, startIndex = index, endIndex = index + frame.size)
                         heardMs += 10
-                        if (detector.accept(frame, heardMs, ClapSession.sampleSensitivity)) {
-                            main.post {
-                                if (running) handleDoubleClap()
-                            }
-                        }
-                        voice?.let { listener ->
-                            try {
-                                listener.accept(frame)?.let { command ->
-                                    main.post { if (running) handleVoice(command) }
-                                }
-                            } catch (_: RuntimeException) {
-                                runCatching { listener.close() }
-                                voice = null
-                                main.post { if (running) ClapSession.voiceStatus = "Voice stopped. Clap detection is still running." }
-                            }
+                        if (detector.accept(frame, heardMs, sensitivity)) {
+                            main.post { if (running) handleDoubleClap() }
                         }
                     }
+                    voiceWorker?.submit(block, heardMs)
                 }
-                main.post { if (running) stopSelf() }
             } finally {
                 audio.release()
             }
         } catch (_: RuntimeException) {
             main.post {
                 if (running) {
-                    ClapSession.problem = "Jarvis could not read the microphone. Close other apps using it and try again."
+                    ClapSession.problem = "Couldn’t read the microphone. Check permissions or close other apps using it."
                     stopSelf()
                 }
             }
-        } finally {
-            runCatching { voice?.close() }
         }
-    }
-
-    private fun startVoice(): OfflineVoice? {
-        val recognizer = runCatching { OfflineVoice.open(this) }.getOrNull()
-        main.post {
-            if (running) ClapSession.voiceStatus = if (recognizer != null) "Offline voice is listening."
-                else "Offline voice couldn't start. Clap detection is still running."
-        }
-        return recognizer
     }
 
     private fun handleDoubleClap() {
         ClapSession.detections++
-        if (!wakeSettings.clapEnabled) return
-        val target = wakeSettings.target ?: return
-        TvWake.request(this, target) { result ->
-            if (running) ClapSession.wakeFeedback = result
-        }
+        if (!settings.clapEnabled || SystemClock.elapsedRealtime() - lastClapWake < 15_000) return
+        val target = settings.target ?: return
+        lastClapWake = SystemClock.elapsedRealtime()
+        TvWake.request(this, target) { result -> Conversation.add("Double clap · $result") }
     }
 
     private fun handleVoice(command: VoiceCommand) {
-        if (!wakeSettings.voiceEnabled) return
-        val target = wakeSettings.target ?: return
-        val status: (String) -> Unit = { message -> if (running) ClapSession.wakeFeedback = message }
+        if (!settings.voiceEnabled) return
+        val target = settings.target ?: return
+        val report: (String) -> Unit = { message -> Conversation.add("Voice · $message") }
         when (command) {
-            VoiceCommand.Wake -> TvWake.request(this, target, status)
-            VoiceCommand.Standby -> TvStandby.request(this, target, status)
+            VoiceCommand.Wake -> TvWake.request(this, target, report)
+            VoiceCommand.Standby -> TvStandby.request(this, target, report)
         }
     }
 
-    private fun notification(voiceEnabled: Boolean): Notification {
-        val channel = "clap_test"
+    private inner class VoiceWorker {
+        private val blocks = ArrayBlockingQueue<VoiceBlock>(10)
+        val thread = Thread(::recognize, "Jarvis offline voice")
+
+        fun submit(samples: ShortArray, at: Long) {
+            if (blocks.remainingCapacity() != 0) blocks.offer(VoiceBlock(samples.copyOf(), at))
+        }
+
+        private fun recognize() {
+            try {
+                OfflineVoice.open(this@ClapService).use { recognizer ->
+                    blocks.clear()
+                    main.post { if (voiceWorker === this) ClapSession.voiceStatus = "Offline voice ready" }
+                    var lastAt = -1L
+                    while (!Thread.currentThread().isInterrupted) {
+                        val block = blocks.take()
+                        if (lastAt >= 0 && block.at - lastAt != 40L) recognizer.reset()
+                        lastAt = block.at
+                        recognizer.accept(block.samples)?.let { command ->
+                            main.post { if (running && voiceWorker === this) handleVoice(command) }
+                        }
+                    }
+                }
+            } catch (_: InterruptedException) {
+                // The user paused listening or disabled voice.
+            } catch (_: Exception) {
+                voiceUnavailable()
+            } catch (_: LinkageError) {
+                voiceUnavailable()
+            } catch (_: OutOfMemoryError) {
+                voiceUnavailable()
+            }
+        }
+
+        private fun voiceUnavailable() {
+            main.post {
+                if (voiceWorker === this) {
+                    voiceWorker = null
+                    ClapSession.voiceStatus = "Voice unavailable. Clap and chat controls still work."
+                }
+            }
+        }
+    }
+
+    private fun notification(): Notification {
+        val channel = "jarvis_listener"
         val manager = getSystemService(NotificationManager::class.java)
         val builder = if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel(channel, "Clap test", NotificationManager.IMPORTANCE_LOW))
+            manager.createNotificationChannel(NotificationChannel(channel, "Jarvis listener", NotificationManager.IMPORTANCE_LOW))
             Notification.Builder(this, channel)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        val pendingFlags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), pendingFlags)
-        val stop = PendingIntent.getService(this, 1, Intent(this, ClapService::class.java).setAction(STOP), pendingFlags)
-        return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(if (voiceEnabled) "Jarvis is listening for claps and voice commands" else "Jarvis is listening for double claps")
-            .setContentText("TV controls")
-            .setContentIntent(open)
-            .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
-            .build()
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val openApp = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = PendingIntent.getActivity(this, 0, openApp, flags)
+        val stop = PendingIntent.getService(this, 1, Intent(this, ClapService::class.java).setAction(STOP), flags)
+        return builder.setSmallIcon(R.drawable.ic_jarvis_notification).setContentTitle("Jarvis is listening")
+            .setContentText("TV commands stay on this phone.").setContentIntent(open).setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Pause", stop).build()).build()
     }
 
     override fun onDestroy() {
         running = false
+        voiceWorker?.thread?.interrupt()
+        voiceWorker = null
         wakeLock?.let { if (it.isHeld) it.release() }
         ClapSession.listening = false
         ClapSession.voiceStatus = null
         super.onDestroy()
     }
 
-    private companion object {
-        const val STOP = "stop"
+    private data class VoiceBlock(val samples: ShortArray, val at: Long)
+
+    companion object {
+        const val RELOAD = "reload"
+        private const val STOP = "stop"
     }
 }

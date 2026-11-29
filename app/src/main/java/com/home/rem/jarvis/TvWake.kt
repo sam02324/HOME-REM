@@ -62,10 +62,13 @@ internal class WakeSettings(context: Context) {
         get() = prefs.getBoolean("wake_on_clap", false)
     val voiceEnabled: Boolean
         get() = prefs.getBoolean("voice_commands", false)
+    val clapSensitivity: Float
+        get() = prefs.getFloat("clap_sensitivity", 0.4f).coerceIn(0f, 1f)
 
-    fun save(target: WakeTarget, clapEnabled: Boolean, voiceEnabled: Boolean) {
+    fun save(target: WakeTarget, clapEnabled: Boolean, voiceEnabled: Boolean, sensitivity: Float) {
         prefs.edit().putString("ip", target.address.hostAddress).putString("mac", target.macAddress)
-            .putBoolean("wake_on_clap", clapEnabled).putBoolean("voice_commands", voiceEnabled).apply()
+            .putBoolean("wake_on_clap", clapEnabled).putBoolean("voice_commands", voiceEnabled)
+            .putFloat("clap_sensitivity", sensitivity.coerceIn(0f, 1f)).apply()
     }
 }
 

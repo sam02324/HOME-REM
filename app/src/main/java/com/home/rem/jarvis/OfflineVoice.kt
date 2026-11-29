@@ -12,6 +12,8 @@ import java.util.zip.ZipInputStream
 internal enum class VoiceCommand { Wake, Standby }
 
 internal class OfflineVoice private constructor(private val model: Model, private val recognizer: Recognizer) : Closeable {
+    fun reset() = recognizer.reset()
+
     fun accept(samples: ShortArray): VoiceCommand? {
         if (!recognizer.acceptWaveForm(samples, samples.size)) return null
         val result = JSONObject(recognizer.result)

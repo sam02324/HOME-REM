@@ -7,3 +7,10 @@ Vosk uses Java Native Access (JNA), distributed here under the Apache License, V
 JNA project: https://github.com/java-native-access/jna
 
 The license text is included as Apache-2.0.txt.
+
+The optional local model engine uses llama.cpp (MIT License), version b5662.
+Project: https://github.com/ggml-org/llama.cpp/tree/b5662
+The license text is included as llama.cpp-MIT.txt.
+
+The separately downloaded Qwen2.5 0.5B model is distributed by Qwen under Apache 2.0.
+Model and license: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF

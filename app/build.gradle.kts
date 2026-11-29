@@ -17,8 +17,12 @@ android {
         applicationId = "com.home.rem.jarvis.compat"
         minSdk = 23
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3.0-compat"
+        versionCode = 6
+        versionName = "1.0.0"
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            if (providers.gradleProperty("jarvisEmulator").isPresent) abiFilters += "x86_64"
+        }
     }
 
     buildFeatures { compose = true }
@@ -67,7 +71,15 @@ val prepareVoiceModel by tasks.registering {
     }
 }
 android.sourceSets.getByName("main").assets.srcDir(voiceAssetDirectory)
+android.sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/llm-jni"))
 tasks.named("preBuild") { dependsOn(prepareVoiceModel) }
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        check(layout.buildDirectory.file("generated/llm-jni/arm64-v8a/libjarvis_llm.so").get().asFile.isFile) {
+            "Build the ARM64 engine with tools/build_local_model.py before packaging a release."
+        }
+    }
+}
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.00"))
