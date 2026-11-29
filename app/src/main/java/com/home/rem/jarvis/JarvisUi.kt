@@ -40,8 +40,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-private enum class Screen { Chat, Settings, Model }
-private const val tvHelp = "Try “Open Netflix”, “Pause playback”, “Volume down”, “Go home”, or “Check connection”."
+private enum class Screen { Chat, Settings, Model, Apps }
+private const val tvHelp = "Try “Open YouTube”, “List TV apps”, “Pause playback”, “Volume down”, or “Check connection”."
 
 @Composable
 internal fun JarvisApp(
@@ -67,8 +67,17 @@ internal fun JarvisApp(
         Conversation.add(response)
     }
 
+    fun openInstalled(selected: WakeTarget, name: String) {
+        pending = true
+        InstalledApps.launch(context, selected, name) { response ->
+            reloadListener()
+            result(response)
+        }
+    }
+
     fun runRequest(request: TvRequest) {
         val selected = settings.target
+        val launch = request.remoteAction as? TvRemoteAction.Launch
         when (request) {
             TvRequest.Setup -> result(
                 "Connect both devices to the same Wi‑Fi. On the TV, find its IP and Wi‑Fi MAC in Network & Internet or About → Status. Enter both in Jarvis Settings, then tap Save TV settings."
@@ -95,12 +104,14 @@ internal fun JarvisApp(
                     pending = true
                     TvWake.request(context, selected, result)
                 }
+                launch != null && InstalledApps.paired(context, selected) -> openInstalled(selected, launch.appName)
                 !TvRemote.paired(context, selected) -> {
                     result("Pair Jarvis with your TV, then send that command again.")
                     pairing = selected
                 }
                 else -> {
                     pending = true
+                    if (request == TvRequest.Standby) InstalledApps.cancelLaunch()
                     TvRemote.request(context, selected, requireNotNull(request.remoteAction), result)
                 }
             }
@@ -116,12 +127,19 @@ internal fun JarvisApp(
         val command = TvRequest.normalize(message)
         val direct = TvRequest.direct(command)
         val implied = TvRequest.impliedPower(command)
+        val requestedApp = InstalledApps.requestedName(command)
         when {
+            command in setOf("list tv apps", "show tv apps", "installed tv apps", "what apps are installed on the tv") -> screen = Screen.Apps
             direct != null -> runRequest(direct)
             implied != null -> proposedAction = implied
             command.startsWith("check tv ") && localIpv4(command.removePrefix("check tv ")) != null -> {
                 pending = true
                 checkTv(command.removePrefix("check tv "), result)
+            }
+            requestedApp != null && target != null && InstalledApps.paired(context, target) -> openInstalled(target, requestedApp)
+            requestedApp != null -> {
+                result("Pair Jarvis TV Companion to open apps by their installed names.")
+                screen = Screen.Apps
             }
             model.isReady && TvRequest.concernsTv(command) -> {
                 model.interpret(message) { outcome ->
@@ -151,7 +169,7 @@ internal fun JarvisApp(
         }
     }
 
-    BackHandler(screen != Screen.Chat) { screen = if (screen == Screen.Model) Screen.Settings else Screen.Chat }
+    BackHandler(screen != Screen.Chat) { screen = if (screen == Screen.Settings) Screen.Chat else Screen.Settings }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 650.dp).fillMaxWidth().fillMaxHeight()) {
@@ -172,6 +190,8 @@ internal fun JarvisApp(
                         paired = paired,
                         onBack = { screen = Screen.Chat },
                         onModel = { screen = Screen.Model },
+                        onApps = { screen = Screen.Apps },
+                        onListeningChanged = reloadListener,
                         onSave = { selected, clap, voice, sensitivity, pair ->
                             settings.save(selected, clap, voice, sensitivity)
                             savedVersion++
@@ -180,6 +200,16 @@ internal fun JarvisApp(
                         },
                     )
                     Screen.Model -> LocalModelPane(model) { screen = Screen.Settings }
+                    Screen.Apps -> TvAppsPane(
+                        context, target,
+                        back = { screen = Screen.Settings },
+                        onCatalog = reloadListener,
+                        onLaunch = { selected, app ->
+                            screen = Screen.Chat
+                            Conversation.add("Open ${app.name}", true)
+                            openInstalled(selected, app.packageName)
+                        },
+                    )
                 }
             }
         }
@@ -361,6 +391,8 @@ private fun SettingsPane(
     paired: Boolean,
     onBack: () -> Unit,
     onModel: () -> Unit,
+    onApps: () -> Unit,
+    onListeningChanged: () -> Unit,
     onSave: (WakeTarget, Boolean, Boolean, Float, Boolean) -> Unit,
 ) {
     val saved = remember { settings.target }
@@ -373,6 +405,11 @@ private fun SettingsPane(
     val target = WakeTarget.parse(ip, mac)
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
+
+    fun applyListening() {
+        settings.saveListening(clap, voice, sensitivity)
+        onListeningChanged()
+    }
 
     ScreenHeader("Settings", onBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -391,16 +428,25 @@ private fun SettingsPane(
         }
         HorizontalDivider(color = colors.outlineVariant)
         Text("Listening", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        OptionRow("Wake on double clap", "Two claps only send a wake signal.", clap) { clap = it }
-        OptionRow("Offline voice commands", "Try “Jarvis, open Netflix” or “Jarvis, pause the TV”.", voice) { voice = it }
+        OptionRow("Wake on double clap", "Two claps only send a wake signal.", clap) { clap = it; applyListening() }
+        OptionRow("Offline voice commands", "Tap Listen, then say “Jarvis, test voice” to check the microphone.", voice) {
+            voice = it
+            applyListening()
+        }
         Column {
             Text("Clap sensitivity", style = MaterialTheme.typography.bodyMedium)
-            Slider(value = sensitivity, onValueChange = { sensitivity = it }, modifier = Modifier.fillMaxWidth())
+            Slider(
+                value = sensitivity,
+                onValueChange = { sensitivity = it },
+                onValueChangeFinished = ::applyListening,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Text("Claps detected this session: ${ClapSession.detections}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         Button(enabled = target != null, onClick = { if (target != null) onSave(target, clap, voice, sensitivity, false) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) { Text("Save TV settings") }
         HorizontalDivider(color = colors.outlineVariant)
+        QuickAction("Installed TV apps", Modifier.fillMaxWidth(), onApps)
         QuickAction("Offline AI", Modifier.fillMaxWidth(), onModel)
         if (Conversation.messages.isNotEmpty()) TextButton(onClick = { clearing = true }) { Text("Clear chat history") }
     }

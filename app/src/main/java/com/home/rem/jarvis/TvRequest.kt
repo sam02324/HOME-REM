@@ -49,6 +49,10 @@ internal enum class TvRequest(val remoteAction: TvRemoteAction? = null) {
                 put("jarvis mute the $name", Mute)
             }
             val requests = mapOf(
+                "test voice" to Connection,
+                "turn on tv" to Wake, "turn off tv" to Standby, "pause tv" to Pause,
+                "switch on the tv" to Wake, "switch off the tv" to Standby,
+                "switch the tv on" to Wake, "switch the tv off" to Standby,
                 "pause playback" to Pause, "pause the show" to Pause, "pause the video" to Pause,
                 "resume playback" to Play, "resume the video" to Play, "play the video" to Play,
                 "volume up" to VolumeUp, "turn it up" to VolumeUp, "raise the volume" to VolumeUp,
@@ -59,6 +63,7 @@ internal enum class TvRequest(val remoteAction: TvRemoteAction? = null) {
                 "open youtube" to YouTube, "open you tube" to YouTube, "open prime video" to PrimeVideo,
             )
             requests.forEach { (phrase, request) -> put("jarvis $phrase", request) }
+            toMap().forEach { (phrase, request) -> put("hey $phrase", request) }
         }
 
         val voicePhrases: Set<String> get() = signedVoice.keys
@@ -68,7 +73,7 @@ internal enum class TvRequest(val remoteAction: TvRemoteAction? = null) {
         fun normalize(message: String): String =
             message.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?').trimEnd().replace('’', '\'').replace(spaces, " ")
 
-        private fun requestWords(message: String) = message.removePrefix("jarvis, ").removePrefix("jarvis ")
+        fun requestWords(message: String) = message.removePrefix("jarvis, ").removePrefix("jarvis ")
             .removePrefix("please ").removePrefix("can you ").removePrefix("could you ").removePrefix("would you ")
             .removePrefix("please ").removeSuffix(" please")
 

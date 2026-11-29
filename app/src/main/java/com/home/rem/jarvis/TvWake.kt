@@ -70,6 +70,11 @@ internal class WakeSettings(context: Context) {
             .putBoolean("wake_on_clap", clapEnabled).putBoolean("voice_commands", voiceEnabled)
             .putFloat("clap_sensitivity", sensitivity.coerceIn(0f, 1f)).apply()
     }
+
+    fun saveListening(clapEnabled: Boolean, voiceEnabled: Boolean, sensitivity: Float) {
+        prefs.edit().putBoolean("wake_on_clap", clapEnabled).putBoolean("voice_commands", voiceEnabled)
+            .putFloat("clap_sensitivity", sensitivity.coerceIn(0f, 1f)).apply()
+    }
 }
 
 internal object TvWake {

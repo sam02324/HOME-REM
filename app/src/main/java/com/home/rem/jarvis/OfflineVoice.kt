@@ -9,17 +9,25 @@ import java.io.Closeable
 import java.io.File
 import java.util.zip.ZipInputStream
 
-internal class OfflineVoice private constructor(private val model: Model, private val recognizer: Recognizer) : Closeable {
+internal class OfflineVoice private constructor(
+    private val model: Model,
+    private val recognizer: Recognizer,
+    private val phrases: Set<String>,
+) : Closeable {
     fun reset() = recognizer.reset()
 
-    fun accept(samples: ShortArray): TvRequest? {
+    fun accept(samples: ShortArray): String? {
         if (!recognizer.acceptWaveForm(samples, samples.size)) return null
         val result = JSONObject(recognizer.result)
         val words = result.optJSONArray("result") ?: return null
-        if (words.length() < 3 || (0 until words.length()).any { index ->
-                words.optJSONObject(index)?.optDouble("conf", 0.0)?.let { it < 0.72 } ?: true
-            }) return null
-        return TvRequest.spoken(result.optString("text"))
+        val phrase = result.optString("text")
+        if (words.length() < 3 || phrase !in phrases) return null
+        val wakeIndex = if (phrase.startsWith("hey ")) 1 else 0
+        val wakeConfidence = words.optJSONObject(wakeIndex)?.optDouble("conf", 0.0) ?: 0.0
+        val commandConfidence = (wakeIndex + 1 until words.length()).map { index ->
+            words.optJSONObject(index)?.optDouble("conf", 0.0) ?: 0.0
+        }.average()
+        return phrase.takeIf { wakeConfidence >= 0.70 && commandConfidence >= 0.62 }
     }
 
     override fun close() {
@@ -28,11 +36,12 @@ internal class OfflineVoice private constructor(private val model: Model, privat
 
     companion object {
         private const val PREFIX = "vosk-model-small-en-us-0.15/"
-        fun open(context: Context): OfflineVoice {
+        fun open(context: Context, appPhrases: Set<String>): OfflineVoice {
             val model = Model(prepareModel(context).absolutePath)
             try {
-                val grammar = JSONArray(TvRequest.voicePhrases.toList() + "[unk]").toString()
-                return OfflineVoice(model, Recognizer(model, 16_000f, grammar).apply { setWords(true) })
+                val phrases = TvRequest.voicePhrases + appPhrases + appPhrases.map { "hey $it" }
+                val grammar = JSONArray(phrases.toList() + "[unk]").toString()
+                return OfflineVoice(model, Recognizer(model, 16_000f, grammar).apply { setWords(true) }, phrases)
             } catch (error: Exception) {
                 model.close()
                 throw error

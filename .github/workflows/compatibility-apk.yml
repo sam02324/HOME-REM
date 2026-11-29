@@ -34,12 +34,16 @@ jobs:
           printf '%s' "$JARVIS_PREVIEW_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/jarvis-preview.keystore"
       - name: Build and check the APK
         run: |
-          bash ./gradlew --no-daemon :app:assembleRelease :app:lintRelease :app:testDebugUnitTest
+          bash ./gradlew --no-daemon :app:assembleRelease :app:lintRelease :app:testDebugUnitTest :tv:assembleRelease :tv:lintRelease
           sdk_tools="$ANDROID_HOME/build-tools/35.0.0"
           "$sdk_tools/apksigner" sign --ks "$RUNNER_TEMP/jarvis-preview.keystore" \
             --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
             --out jarvis.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk_tools/apksigner" sign --ks "$RUNNER_TEMP/jarvis-preview.keystore" \
+            --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+            --out jarvis-tv-companion.apk tv/build/outputs/apk/release/tv-release-unsigned.apk
           "$sdk_tools/apksigner" verify --min-sdk-version 23 --print-certs jarvis.apk > signer-info.txt
+          "$sdk_tools/apksigner" verify --min-sdk-version 23 jarvis-tv-companion.apk
           grep -F 'CN=Jarvis Preview' signer-info.txt
           "$sdk_tools/aapt" dump badging jarvis.apk > apk-info.txt
           grep -Fx "sdkVersion:'23'" apk-info.txt
@@ -49,10 +53,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -Fxq jarvis.apk; then
-            echo 'The signed APK has already been published for this tag.'
+          published=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' || true)
+          if grep -Fxq jarvis.apk <<< "$published" && grep -Fxq jarvis-tv-companion.apk <<< "$published"; then
+            echo 'Both signed APKs have already been published for this tag.'
             exit 0
           fi
-          gh release create "$GITHUB_REF_NAME" jarvis.apk --verify-tag \
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            if ! grep -Fxq jarvis.apk <<< "$published"; then gh release upload "$GITHUB_REF_NAME" jarvis.apk; fi
+            if ! grep -Fxq jarvis-tv-companion.apk <<< "$published"; then gh release upload "$GITHUB_REF_NAME" jarvis-tv-companion.apk; fi
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" jarvis.apk jarvis-tv-companion.apk --verify-tag \
             --title "Jarvis ${GITHUB_REF_NAME#v}" \
-            --notes 'Control playback, volume, navigation, and supported app launches with typed or offline voice commands. Jarvis can wake the TV before launching an app. Install over the previous signed APK to keep TV setup and the installed model.'
+            --notes 'Pair the optional Jarvis TV Companion to list and open launchable apps installed on the TV. Jarvis 1.3 also adds an offline voice test that runs before TV setup. Install the phone APK over the previous signed Jarvis app to keep your TV setup and local model.'

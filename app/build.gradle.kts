@@ -17,8 +17,8 @@ android {
         applicationId = "com.home.rem.jarvis.compat"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.2.0"
+        versionCode = 9
+        versionName = "1.3.0"
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
             if (providers.gradleProperty("jarvisEmulator").isPresent) abiFilters += "x86_64"
@@ -33,7 +33,10 @@ android {
     }
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    sourceSets.getByName("main").kotlin.srcDir(rootProject.file("shared/src/main/kotlin"))
+}
 
 val voiceAssetDirectory = layout.buildDirectory.dir("generated/voice-assets")
 val voiceModel = voiceAssetDirectory.map { it.file("jarvis-en.zip") }
