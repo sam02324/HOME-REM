@@ -2,6 +2,8 @@
 
 Jarvis will let an Android phone control and troubleshoot a compatible smart TV over the local network. Type in chat, clap twice, or enable hands-free voice commands. The planned app uses Kotlin, Jetpack Compose, and `AudioRecord`. Audio stays on the phone and is processed in memory. The project requires no additional hardware, subscriptions, or paid APIs.
 
+The [GitHub compatibility preview](https://github.com/sam02324/HOME-REM/releases/tag/v0.1.0-compat) tests two parts on Android 6 or newer. Tap **Start clap test**, lock the phone, clap twice, then unlock it and check the count. To check the TV's remote ports, tap **Check TV** and add its IP address from the TV's Wi-Fi settings. TV power control and voice commands are planned after the compatibility tests.
+
 ## Phase 1 · Check the Vu TV and OPPO
 
 The Vu reports **HiSmartTV A4** and **Android TV 9**, with an October 2020 software build. Google lists `HiSmartTV A4` under Vu Televisions. The retail model number on the rear label can help identify model-specific standby settings. [Google Play supported devices](https://storage.googleapis.com/play_public/supported_devices.html)
