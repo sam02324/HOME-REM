@@ -55,6 +55,12 @@ Use an original dark theme with a simple conversation layout. Keep the text box 
 
 Start with typed requests such as “Turn on the TV”, “Turn it off”, “Is the TV connected?”, and “Why won't it wake?”. Handle these requests locally. Base troubleshooting replies on what the app can observe, such as Wi-Fi availability, whether the paired TV responds, and whether its current power state is known. For example, if the TV is unreachable, say the app can't confirm its power state. Show the result of each clap or voice command in the same conversation.
 
+## Direct TV control from Jarvis
+
+Jarvis will send the same wake packet that worked from the PC, using the OPPO's home Wi-Fi connection. “Jarvis, turn on the TV” and the typed equivalent will request wake directly. A double clap can use the same wake action. To turn the TV off, Jarvis will use its own locally paired Android TV Remote v2 connection. The Google TV app served as a compatibility check. [Android Wi-Fi socket API](https://developer.android.com/reference/android/net/Network) · [Android TV Remote v2 implementation](https://github.com/tronikos/androidtvremote2/blob/main/src/androidtvremote2/remote.py)
+
+Verify whether the paired TV reliably reports its power state before enabling double claps to switch it in both directions. If the state is unknown, use a wake-only action and show that the command was sent. TCP reachability alone can't confirm that the picture is on. Repeat the wake test after extended standby and power restoration to determine what the TV can recover from.
+
 ## Development after the compatibility check
 
 1. Prove manual TV power control over the supported local connection. Track unknown or unreachable TV state and avoid replaying a power toggle after reconnecting.
