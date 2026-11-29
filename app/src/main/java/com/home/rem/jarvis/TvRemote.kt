@@ -5,14 +5,18 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.io.Closeable
 import java.io.IOException
+import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -30,13 +34,14 @@ import javax.net.ssl.X509TrustManager
 import javax.security.auth.x500.X500Principal
 
 // Protocol fields follow the documented schemas in tronikos/androidtvremote2.
-internal object TvStandby {
+internal object TvRemote {
     private const val KEY_ALIAS = "jarvis_android_tv_remote"
     private const val REMOTE_PORT = 6466
     private const val PAIRING_PORT = 6467
     private val io = Executors.newSingleThreadScheduledExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var awaitingCode: Pairing? = null // Accessed only on the I/O thread.
+    @Volatile private var waitingForApp: AppLaunch? = null
 
     fun paired(context: Context, target: WakeTarget) = pin(context, target) != null
 
@@ -91,18 +96,72 @@ internal object TvStandby {
 
     fun cancelPairing() { io.execute(::finishWaiting) }
 
-    fun request(context: Context, target: WakeTarget, result: (String) -> Unit) {
+    fun request(context: Context, target: WakeTarget, action: TvRemoteAction, result: (String) -> Unit) {
         val app = context.applicationContext
         io.execute {
-            val response = runCatching {
-                val trusted = pin(app, target) ?: throw RemoteProblem("Pair Jarvis with the TV before sending an off command.")
-                open(app, target, REMOTE_PORT, clientKey(), trusted).use { link ->
-                    link.frames.sendStandby()
-                }
-                "Standby command sent. Check whether the picture turned off."
-            }.getOrElse { explain(it, "Couldn't send the standby command. Check the TV connection or pair again.") }
-            main.post { result(response) }
+            if (action is TvRemoteAction.Launch || action == TvRemoteAction.Key.Standby) {
+                waitingForApp?.let { finishLaunch(it, "The pending app launch was cancelled.") }
+            }
+            if (action is TvRemoteAction.Launch) {
+                val launch = AppLaunch(app, target, action, result)
+                waitingForApp = launch
+                tryLaunch(launch)
+            } else {
+                val response = runCatching {
+                    send(app, target, action)
+                    if (action == TvRemoteAction.Key.Standby) {
+                        "Standby command sent. Check whether the picture turned off."
+                    } else "Sent the ${action.label.lowercase()} command to the TV."
+                }.getOrElse { explain(it, "Couldn’t send the command. Check that the TV is on and connected.") }
+                main.post { result(response) }
+            }
         }
+    }
+
+    private fun send(context: Context, target: WakeTarget, action: TvRemoteAction): Boolean {
+        val trusted = pin(context, target) ?: throw RemoteProblem("Pair Jarvis with the TV in Settings first.")
+        return open(context, target, REMOTE_PORT, clientKey(), trusted).use { link -> link.frames.send(action) }
+    }
+
+    private fun tryLaunch(launch: AppLaunch) {
+        if (waitingForApp !== launch) return
+        val sent = try {
+            send(launch.context, launch.target, launch.action)
+        } catch (_: RemoteUnavailable) {
+            false
+        } catch (exception: Exception) {
+            finishLaunch(launch, explain(exception, "Couldn’t send the request to open ${launch.action.appName}."))
+            return
+        }
+        val deadline = launch.wakeDeadline
+        when {
+            sent -> finishLaunch(launch, "Sent the request to open ${launch.action.appName}. Check the TV screen.")
+            deadline == null -> {
+                launch.wakeDeadline = SystemClock.elapsedRealtime() + 90_000L
+                main.post {
+                    if (waitingForApp !== launch) return@post
+                    TvWake.requestSignal(launch.context, launch.target) { problem ->
+                        io.execute {
+                            if (waitingForApp === launch) {
+                                if (problem == null) retryLaunch(launch) else finishLaunch(launch, problem)
+                            }
+                        }
+                    }
+                }
+            }
+            SystemClock.elapsedRealtime() >= deadline ->
+                finishLaunch(launch, "The TV didn’t come online in time to open ${launch.action.appName}. Try again after the picture appears.")
+            else -> retryLaunch(launch)
+        }
+    }
+
+    private fun retryLaunch(launch: AppLaunch) {
+        io.schedule({ tryLaunch(launch) }, 2, TimeUnit.SECONDS)
+    }
+
+    private fun finishLaunch(launch: AppLaunch, message: String) {
+        waitingForApp = null
+        main.post { launch.result(message) }
     }
 
     private fun finishWaiting() {
@@ -116,7 +175,10 @@ internal object TvStandby {
     private fun pin(context: Context, target: WakeTarget): ByteArray? =
         preferences(context).getString(target.macAddress, null)?.let { Base64.decode(it, Base64.NO_WRAP) }
 
-    private fun explain(error: Throwable, fallback: String) = (error as? RemoteProblem)?.message ?: fallback
+    private fun explain(error: Throwable, fallback: String) = when (error) {
+        is RemoteProblem, is UnsupportedTvAction -> error.message ?: fallback
+        else -> fallback
+    }
 
     @Suppress("DEPRECATION") // The relevant Wi-Fi can be active while mobile data is the default route.
     private fun open(context: Context, target: WakeTarget, port: Int, client: ClientKey, pinned: ByteArray?): Link {
@@ -133,7 +195,16 @@ internal object TvStandby {
         }
         val raw = network.socketFactory.createSocket()
         try {
-            raw.connect(InetSocketAddress(target.address, port), 3_000)
+            try {
+                raw.connect(InetSocketAddress(target.address, port), 3_000)
+            } catch (exception: IOException) {
+                if (port == REMOTE_PORT &&
+                    (exception is ConnectException || exception is SocketTimeoutException || exception is NoRouteToHostException)
+                ) {
+                    throw RemoteUnavailable(exception)
+                }
+                throw exception
+            }
             val tls = sslContext.socketFactory.createSocket(raw, target.address.hostAddress, port, true) as SSLSocket
             tls.enabledProtocols = arrayOf("TLSv1.2")
             tls.soTimeout = 5_000
@@ -204,6 +275,14 @@ internal object TvStandby {
     }
 
     private data class Pairing(val target: WakeTarget, val link: Link, val publicKey: RSAPublicKey)
+    private class AppLaunch(
+        val context: Context,
+        val target: WakeTarget,
+        val action: TvRemoteAction.Launch,
+        val result: (String) -> Unit,
+        var wakeDeadline: Long? = null,
+    )
+    private class RemoteUnavailable(cause: IOException) : IOException(cause)
     private class RemoteProblem(override val message: String) : IOException(message)
 
     private fun sha256(cert: X509Certificate) = MessageDigest.getInstance("SHA-256").digest(cert.encoded)

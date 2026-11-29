@@ -22,11 +22,10 @@ class TvRequestTest {
         assertNull(TvRequest.direct("i want to watch tv now"))
         assertEquals(TvRequest.Wake, TvRequest.impliedPower("i want to watch tv now"))
         assertNull(TvRequest.direct("don't turn off the tv"))
-        assertFalse(TvRequest.canSuggestPower("please don't turn off the tv"))
+        assertFalse(TvRequest.canSuggestAction("please don't turn off the tv"))
         assertNull(TvRequest.direct("how do i turn it off"))
-        assertFalse(TvRequest.canSuggestPower("how do i turn it off"))
-        assertTrue(TvRequest.canSuggestPower("would you turn it off"))
-        assertTrue(TvRequest.needsManualRemote("please open netflix on the television"))
+        assertFalse(TvRequest.canSuggestAction("how do i turn it off"))
+        assertTrue(TvRequest.canSuggestAction("would you turn it off"))
         assertTrue(TvRequest.concernsTv("how do i turn it off"))
         assertFalse(TvRequest.concernsTv("what is the capital of france"))
     }
@@ -37,5 +36,27 @@ class TvRequestTest {
         assertNull(TvRequest.interpreted("X"))
         assertNull(TvRequest.interpreted("S W"))
         assertNull(TvRequest.interpreted("turn off the tv"))
+    }
+
+    @Test fun typedAndSpokenCommandsReachTheSameAllowlistedControls() {
+        assertEquals(TvRequest.Pause, TvRequest.direct(TvRequest.normalize("Could you pause the TV?")))
+        assertEquals(TvRequest.Pause, TvRequest.spoken("jarvis pause the t v"))
+        assertEquals(TvRequest.Netflix, TvRequest.direct("turn on the tv and open netflix"))
+        assertEquals(TvRequest.Netflix, TvRequest.spoken("jarvis open netflix"))
+        assertEquals(TvRequest.Netflix, TvRequest.interpreted("F"))
+        assertEquals(TvRequest.VolumeDown, TvRequest.direct("turn down the volume"))
+        assertEquals(TvRequest.Home, TvRequest.spoken("jarvis go home"))
+        assertNull(TvRequest.spoken("open netflix"))
+        assertNull(TvRequest.direct("open netflix.com"))
+        assertNull(TvRequest.direct("don't open netflix"))
+        assertNull(TvRequest.direct("open netflix and turn off the tv"))
+    }
+
+    @Test fun playbackInferenceCannotReturnAnUnrelatedAction() {
+        val domain = TvRequest.languageDomain(TvRequest.normalize("Hold the movie here"))
+        assertEquals(TvLanguageDomain.Playback, domain)
+        assertEquals(TvRequest.Pause, domain.parse(" A "))
+        assertNull(domain.parse("L"))
+        assertNull(domain.parse("F"))
     }
 }

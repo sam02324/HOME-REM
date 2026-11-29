@@ -55,4 +55,4 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" jarvis.apk --verify-tag \
             --title "Jarvis ${GITHUB_REF_NAME#v}" \
-            --notes 'Local TV control with wake-only claps, offline voice, and optional on-device interpretation of typed TV requests. Install over the prior signed Jarvis APK to keep your TV setup and installed model.'
+            --notes 'Control playback, volume, navigation, and supported app launches with typed or offline voice commands. Jarvis can wake the TV before launching an app. Install over the previous signed APK to keep TV setup and the installed model.'

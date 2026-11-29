@@ -21,7 +21,7 @@ internal object NativeModel {
         Process.is64Bit() && runCatching { System.loadLibrary("jarvis_llm") }.isSuccess
     }
 
-    external fun infer(path: ByteArray, prompt: ByteArray, id: Int, threads: Int): ByteArray
+    external fun infer(path: ByteArray, prompt: ByteArray, rules: ByteArray, id: Int, threads: Int): ByteArray
     external fun cancel(id: Int)
 }
 
@@ -140,12 +140,14 @@ internal class LocalModel private constructor(private val context: Context) {
         }
         val id = ++requestId
         val threads = if (ClapSession.listening) 2 else 3
+        val domain = TvRequest.languageDomain(TvRequest.normalize(prompt))
         replying = true
         worker.execute {
             val answer = runCatching {
                 val plain = prompt.take(420).replace("<|im_start|>", "").replace("<|im_end|>", "")
-                val code = NativeModel.infer(model.absolutePath.encodeToByteArray(), plain.encodeToByteArray(), id, threads)
-                TvRequest.interpreted(code.decodeToString())
+                val code = NativeModel.infer(model.absolutePath.encodeToByteArray(), plain.encodeToByteArray(),
+                    domain.rules.encodeToByteArray(), id, threads)
+                domain.parse(code.decodeToString())
             }
             main.post {
                 replying = false

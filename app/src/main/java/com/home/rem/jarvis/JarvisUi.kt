@@ -41,7 +41,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private enum class Screen { Chat, Settings, Model }
-private const val tvHelp = "Try “Wake TV”, “Turn off the TV”, “Check connection”, or “Set up TV”. Use the Google TV remote for apps and volume."
+private const val tvHelp = "Try “Open Netflix”, “Pause playback”, “Volume down”, “Go home”, or “Check connection”."
 
 @Composable
 internal fun JarvisApp(
@@ -54,11 +54,11 @@ internal fun JarvisApp(
     var screen by rememberSaveable { mutableStateOf(Screen.Chat) }
     var draft by rememberSaveable { mutableStateOf("") }
     var pairing by remember { mutableStateOf<WakeTarget?>(null) }
-    var proposedPower by remember { mutableStateOf<TvRequest?>(null) }
+    var proposedAction by remember { mutableStateOf<TvRequest?>(null) }
     var pending by remember { mutableStateOf(false) }
     var savedVersion by remember { mutableIntStateOf(0) }
     val target = remember(savedVersion) { settings.target }
-    val paired = remember(savedVersion) { target?.let { TvStandby.paired(context, it) } == true }
+    val paired = remember(savedVersion) { target?.let { TvRemote.paired(context, it) } == true }
     val focus = LocalFocusManager.current
     val model = remember { LocalModel.get(context) }
 
@@ -86,7 +86,7 @@ internal fun JarvisApp(
                 pending = true
                 checkTv(selected.address.hostAddress.orEmpty(), result)
             }
-            TvRequest.Wake, TvRequest.Standby -> when {
+            else -> when {
                 selected == null -> {
                     result("Save the TV’s IP and Wi‑Fi MAC address in Settings first.")
                     screen = Screen.Settings
@@ -95,13 +95,13 @@ internal fun JarvisApp(
                     pending = true
                     TvWake.request(context, selected, result)
                 }
-                !TvStandby.paired(context, selected) -> {
+                !TvRemote.paired(context, selected) -> {
                     result("Pair Jarvis with your TV, then send that command again.")
                     pairing = selected
                 }
                 else -> {
                     pending = true
-                    TvStandby.request(context, selected, result)
+                    TvRemote.request(context, selected, requireNotNull(request.remoteAction), result)
                 }
             }
         }
@@ -118,23 +118,21 @@ internal fun JarvisApp(
         val implied = TvRequest.impliedPower(command)
         when {
             direct != null -> runRequest(direct)
-            implied != null -> proposedPower = implied
+            implied != null -> proposedAction = implied
             command.startsWith("check tv ") && localIpv4(command.removePrefix("check tv ")) != null -> {
                 pending = true
                 checkTv(command.removePrefix("check tv "), result)
             }
-            TvRequest.needsManualRemote(command) -> result("Use the Google TV remote for apps, channels, inputs and volume.")
             model.isReady && TvRequest.concernsTv(command) -> {
                 model.interpret(message) { outcome ->
                     outcome.fold(
                         onSuccess = { request ->
-                            when (request) {
-                                TvRequest.Wake, TvRequest.Standby -> if (!TvRequest.canSuggestPower(command)) {
-                                    result(tvHelp)
-                                } else if (screen == Screen.Chat) {
-                                    proposedPower = request
+                            when {
+                                request == null -> result(tvHelp)
+                                request == TvRequest.Wake || request.remoteAction != null -> {
+                                    if (!TvRequest.canSuggestAction(command)) result(tvHelp)
+                                    else if (screen == Screen.Chat) proposedAction = request
                                 }
-                                null -> result(tvHelp)
                                 else -> runRequest(request)
                             }
                         },
@@ -187,14 +185,14 @@ internal fun JarvisApp(
         }
     }
 
-    proposedPower?.let { request ->
-        val label = if (request == TvRequest.Wake) "Wake TV" else "Turn off TV"
+    proposedAction?.let { request ->
+        val label = request.remoteAction?.label ?: "Wake the TV"
         AlertDialog(
-            onDismissRequest = { proposedPower = null },
-            title = { Text(if (request == TvRequest.Wake) "Wake the TV?" else "Turn off the TV?") },
-            dismissButton = { TextButton(onClick = { proposedPower = null }) { Text("Cancel") } },
+            onDismissRequest = { proposedAction = null },
+            title = { Text("$label?") },
+            dismissButton = { TextButton(onClick = { proposedAction = null }) { Text("Cancel") } },
             confirmButton = {
-                TextButton(onClick = { proposedPower = null; runRequest(request) }) { Text(label) }
+                TextButton(onClick = { proposedAction = null; runRequest(request) }) { Text(label) }
             },
         )
     }
@@ -203,7 +201,7 @@ internal fun JarvisApp(
         TvPairDialog(selected, onClose = { pairing = null }, onPaired = {
             pairing = null
             savedVersion++
-            Conversation.add("TV paired. You can now ask Jarvis to turn it off.")
+            Conversation.add("TV paired. Try “Open Netflix”, “Pause playback”, or “Turn off the TV”.")
         })
     }
 }
@@ -384,7 +382,7 @@ private fun SettingsPane(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next))
         OutlinedTextField(mac, { mac = it.take(17) }, Modifier.fillMaxWidth(), label = { Text("TV Wi‑Fi MAC address") }, singleLine = true)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (paired && saved?.macAddress == target?.macAddress) "TV paired" else "Pair for power off", color = colors.onSurfaceVariant,
+            Text(if (paired && saved?.macAddress == target?.macAddress) "TV paired" else "Pair for remote controls", color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium)
             TextButton(enabled = target != null, onClick = {
                 focus.clearFocus()
@@ -394,7 +392,7 @@ private fun SettingsPane(
         HorizontalDivider(color = colors.outlineVariant)
         Text("Listening", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OptionRow("Wake on double clap", "Two claps only send a wake signal.", clap) { clap = it }
-        OptionRow("Offline voice commands", "Say “Jarvis, turn on the TV” or “Jarvis, turn off the TV”.", voice) { voice = it }
+        OptionRow("Offline voice commands", "Try “Jarvis, open Netflix” or “Jarvis, pause the TV”.", voice) { voice = it }
         Column {
             Text("Clap sensitivity", style = MaterialTheme.typography.bodyMedium)
             Slider(value = sensitivity, onValueChange = { sensitivity = it }, modifier = Modifier.fillMaxWidth())
@@ -445,13 +443,13 @@ private fun TvPairDialog(target: WakeTarget, onClose: () -> Unit, onPaired: () -
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(target) {
         var active = true
-        TvStandby.beginPairing(context, target) { error ->
+        TvRemote.beginPairing(context, target) { error ->
             if (active) {
                 waiting = error == null
                 message = error ?: "Enter the six characters displayed on the TV."
             }
         }
-        onDispose { active = false; TvStandby.cancelPairing() }
+        onDispose { active = false; TvRemote.cancelPairing() }
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() }, title = { Text("Pair TV") },
@@ -465,7 +463,7 @@ private fun TvPairDialog(target: WakeTarget, onClose: () -> Unit, onPaired: () -
         dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text("Close") } },
         confirmButton = { TextButton(enabled = waiting && pin.length == 6 && !busy, onClick = {
             busy = true
-            TvStandby.enterCode(context, pin) { error ->
+            TvRemote.enterCode(context, pin) { error ->
                 busy = false
                 if (error == null) onPaired() else message = error
             }

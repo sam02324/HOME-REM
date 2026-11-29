@@ -5,9 +5,12 @@ import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.math.BigInteger
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TvWireTest {
@@ -28,11 +31,11 @@ class TvWireTest {
         val segmented = object : FilterInputStream(ByteArrayInputStream(inbound)) {
             override fun read(bytes: ByteArray, offset: Int, length: Int) = super.read(bytes, offset, minOf(length, 3))
         }
-        TvFrames(segmented, response).sendStandby()
+        assertTrue(TvFrames(segmented, response).send(TvRemoteAction.Key.Standby))
 
         val messages = TvFrames(ByteArrayInputStream(response.toByteArray()), ByteArrayOutputStream())
-        assertEquals(35, messages.read().child(1)?.number(1))
-        assertEquals(35, messages.read().child(2)?.number(1))
+        assertEquals(547, messages.read().child(1)?.number(1))
+        assertEquals(547, messages.read().child(2)?.number(1))
         assertEquals(81, messages.read().child(9)?.number(1))
         val key = requireNotNull(messages.read().child(10))
         assertEquals(223, key.number(1))
@@ -43,10 +46,42 @@ class TvWireTest {
     fun doesNotSendAKeyIfTheTvDidNotNegotiateKeyInput() {
         val inbound = frames(TvWire().child(1, TvWire().number(1, 1)), TvWire().child(40, TvWire()))
         val response = ByteArrayOutputStream()
-        assertThrows(IOException::class.java) { TvFrames(ByteArrayInputStream(inbound), response).sendStandby() }
+        assertThrows(IOException::class.java) { TvFrames(ByteArrayInputStream(inbound), response).send(TvRemoteAction.Key.Standby) }
         val output = ByteArrayInputStream(response.toByteArray())
         assertNull(TvFrames(output, ByteArrayOutputStream()).read().child(10))
         assertEquals(0, output.available())
+    }
+
+    @Test
+    fun usesDistinctPlaybackKeys() {
+        for ((action, expected) in listOf(TvRemoteAction.Key.Pause to 127, TvRemoteAction.Key.Play to 126)) {
+            val inbound = frames(TvWire().child(1, TvWire().number(1, 2)), TvWire().child(40, TvWire().number(1, 1)))
+            val outgoing = ByteArrayOutputStream()
+            assertTrue(TvFrames(ByteArrayInputStream(inbound), outgoing).send(action))
+            val reader = TvFrames(ByteArrayInputStream(outgoing.toByteArray()), ByteArrayOutputStream())
+            reader.read()
+            assertEquals(expected, reader.read().child(10)?.number(1))
+        }
+    }
+
+    @Test
+    fun sendsTheNetflixDeepLinkOnlyWhenAppLaunchIsOfferedAndTheTvIsAwake() {
+        val config = TvWire().child(1, TvWire().number(1, 512 or 32))
+        val asleep = TvWire().child(40, TvWire())
+        val awake = TvWire().child(40, TvWire().number(1, 1))
+        val outgoing = ByteArrayOutputStream()
+        assertFalse(TvFrames(ByteArrayInputStream(frames(config, asleep)), outgoing).send(TvRemoteAction.Launch.Netflix))
+        val handshake = outgoing.toByteArray()
+
+        outgoing.reset()
+        assertTrue(TvFrames(ByteArrayInputStream(frames(config, awake)), outgoing).send(TvRemoteAction.Launch.Netflix))
+        val netflix = frames(TvWire().child(90, TvWire().text(1, "netflix://")))
+        assertArrayEquals(handshake + netflix, outgoing.toByteArray())
+
+        val keysOnly = TvWire().child(1, TvWire().number(1, 2))
+        assertThrows(UnsupportedTvAction::class.java) {
+            TvFrames(ByteArrayInputStream(frames(keysOnly, awake)), ByteArrayOutputStream()).send(TvRemoteAction.Launch.Netflix)
+        }
     }
 
     private fun frames(vararg messages: TvWire): ByteArray {

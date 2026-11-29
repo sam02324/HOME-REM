@@ -42,7 +42,7 @@ void raise(JNIEnv *env, const char *message) {
     if (error) env->ThrowNew(error, message);
 }
 
-std::string classify(const std::string &path, const std::string &text, Request &request, int threads) {
+std::string classify(const std::string &path, const std::string &text, const std::string &rules, Request &request, int threads) {
     std::call_once(setup_once, [] { llama_backend_init(); });
     auto model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0;
@@ -65,8 +65,7 @@ std::string classify(const std::string &path, const std::string &text, Request &
     llama_set_abort_callback(ctx.get(), stopped, &request);
     const auto *vocab = llama_model_get_vocab(model.get());
     const std::string prompt =
-        "<|im_start|>system\nClassify TV request, one letter only: W=start watching, S=turn off or sleep, "
-        "C=connection, U=setup or IP/MAC, P=pairing, N=wake problem, X=other or unclear.<|im_end|>\n"
+        "<|im_start|>system\nClassify TV request. Output one letter only. " + rules + "<|im_end|>\n"
         "<|im_start|>user\n" + text + "<|im_end|>\n<|im_start|>assistant\n";
     std::vector<llama_token> tokens(320);
     const auto count = llama_tokenize(vocab, prompt.data(), static_cast<int>(prompt.size()), tokens.data(),
@@ -98,11 +97,12 @@ std::string classify(const std::string &path, const std::string &text, Request &
 } // namespace
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_home_rem_jarvis_NativeModel_infer(JNIEnv *env, jobject, jbyteArray path, jbyteArray prompt, jint id, jint threads) {
+Java_com_home_rem_jarvis_NativeModel_infer(JNIEnv *env, jobject, jbyteArray path, jbyteArray prompt, jbyteArray rules,
+                                        jint id, jint threads) {
     try {
         Request request{id, Clock::now() + std::chrono::seconds(35)};
         ensure_running(request);
-        const auto result = classify(bytes(env, path), bytes(env, prompt), request, threads);
+        const auto result = classify(bytes(env, path), bytes(env, prompt), bytes(env, rules), request, threads);
         auto output = env->NewByteArray(static_cast<jsize>(result.size()));
         if (output) env->SetByteArrayRegion(output, 0, static_cast<jsize>(result.size()), reinterpret_cast<const jbyte *>(result.data()));
         return output;

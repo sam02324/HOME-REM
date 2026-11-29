@@ -44,7 +44,7 @@ internal fun LocalModelPane(model: LocalModel, back: () -> Unit) {
             OutlinedButton(model::cancelInstallation, Modifier.fillMaxWidth()) { Text("Cancel installation") }
         } else if (model.installed) {
             Text("Installed on this phone", color = MaterialTheme.colorScheme.primary)
-            Text("Try “Put the television to sleep” or “Where do I find the TV’s MAC address?”", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Try “Hold the movie here” or “Let’s watch something on Netflix.”", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { removing = true }, enabled = !model.replying, modifier = Modifier.fillMaxWidth()) { Text("Remove model") }
         } else {
             Text("491 MB download. Use Wi‑Fi and keep at least 550 MB free.", color = MaterialTheme.colorScheme.onSurfaceVariant)

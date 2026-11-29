@@ -148,14 +148,12 @@ class ClapService : Service() {
         TvWake.request(this, target) { result -> Conversation.add("Double clap · $result") }
     }
 
-    private fun handleVoice(command: VoiceCommand) {
+    private fun handleVoice(command: TvRequest) {
         if (!settings.voiceEnabled) return
-        val target = settings.target ?: return
+        val target = settings.target ?: return Conversation.add("Voice · Set up your TV in Jarvis Settings first.")
         val report: (String) -> Unit = { message -> Conversation.add("Voice · $message") }
-        when (command) {
-            VoiceCommand.Wake -> TvWake.request(this, target, report)
-            VoiceCommand.Standby -> TvStandby.request(this, target, report)
-        }
+        if (command == TvRequest.Wake) TvWake.request(this, target, report)
+        else command.remoteAction?.let { TvRemote.request(this, target, it, report) }
     }
 
     private inner class VoiceWorker {

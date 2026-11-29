@@ -9,19 +9,17 @@ import java.io.Closeable
 import java.io.File
 import java.util.zip.ZipInputStream
 
-internal enum class VoiceCommand { Wake, Standby }
-
 internal class OfflineVoice private constructor(private val model: Model, private val recognizer: Recognizer) : Closeable {
     fun reset() = recognizer.reset()
 
-    fun accept(samples: ShortArray): VoiceCommand? {
+    fun accept(samples: ShortArray): TvRequest? {
         if (!recognizer.acceptWaveForm(samples, samples.size)) return null
         val result = JSONObject(recognizer.result)
         val words = result.optJSONArray("result") ?: return null
         if (words.length() < 3 || (0 until words.length()).any { index ->
                 words.optJSONObject(index)?.optDouble("conf", 0.0)?.let { it < 0.72 } ?: true
             }) return null
-        return phrases[result.optString("text")]
+        return TvRequest.spoken(result.optString("text"))
     }
 
     override fun close() {
@@ -30,19 +28,10 @@ internal class OfflineVoice private constructor(private val model: Model, privat
 
     companion object {
         private const val PREFIX = "vosk-model-small-en-us-0.15/"
-        private val phrases = buildMap {
-            for (name in listOf("tv", "t v", "television")) {
-                put("jarvis turn on the $name", VoiceCommand.Wake)
-                put("jarvis turn off the $name", VoiceCommand.Standby)
-                put("jarvis turn the $name on", VoiceCommand.Wake)
-                put("jarvis turn the $name off", VoiceCommand.Standby)
-            }
-        }
-
         fun open(context: Context): OfflineVoice {
             val model = Model(prepareModel(context).absolutePath)
             try {
-                val grammar = JSONArray(phrases.keys.toList() + "[unk]").toString()
+                val grammar = JSONArray(TvRequest.voicePhrases.toList() + "[unk]").toString()
                 return OfflineVoice(model, Recognizer(model, 16_000f, grammar).apply { setWords(true) })
             } catch (error: Exception) {
                 model.close()

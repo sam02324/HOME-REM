@@ -54,6 +54,13 @@ internal class TvFields(data: ByteArray) {
 }
 
 internal class TvFrames(private val input: InputStream, private val output: OutputStream) {
+    private companion object {
+        const val PING = 1
+        const val KEY = 2
+        const val POWER = 32
+        const val APP_LINK = 512
+    }
+
     fun read(): TvFields = TvFields(input.readExact(input.readLength()))
 
     fun write(message: TvWire) {
@@ -63,7 +70,8 @@ internal class TvFrames(private val input: InputStream, private val output: Outp
         output.flush()
     }
 
-    fun sendStandby() {
+    /** Returns false when the TV reports standby and must be woken before launching an app. */
+    fun send(action: TvRemoteAction): Boolean {
         var features = 0
         repeat(12) {
             val message = read()
@@ -71,7 +79,7 @@ internal class TvFrames(private val input: InputStream, private val output: Outp
             val ping = message.child(8)
             when {
                 config != null -> {
-                    features = config.number(1) and (1 or 2 or 32) // Ping, key input, and power.
+                    features = config.number(1) and (PING or KEY or POWER or APP_LINK)
                     val device = TvWire().number(3, 1).text(4, "1").text(5, "atvremote").text(6, "1.0.0")
                     write(TvWire().child(1, TvWire().number(1, features).child(2, device)))
                 }
@@ -79,16 +87,26 @@ internal class TvFrames(private val input: InputStream, private val output: Outp
                 ping != null -> write(TvWire().child(9, TvWire().number(1, ping.number(1))))
                 message.child(3) != null -> throw IOException("TV reported an error")
                 message.child(40) != null -> {
-                    if (features and 2 == 0) throw IOException("TV did not offer remote key commands")
-                    // KEYCODE_SLEEP is safe to repeat. A power toggle could wake a sleeping TV.
-                    write(TvWire().child(10, TvWire().number(1, 223).number(2, 3)))
-                    return
+                    when (action) {
+                        is TvRemoteAction.Key -> {
+                            if (features and KEY == 0) throw UnsupportedTvAction("The TV did not offer remote key controls.")
+                            write(TvWire().child(10, TvWire().number(1, action.code).number(2, 3)))
+                        }
+                        is TvRemoteAction.Launch -> {
+                            if (features and APP_LINK == 0) throw UnsupportedTvAction("The TV did not offer app launch over Wi-Fi.")
+                            if (features and POWER != 0 && message.child(40)?.number(1) == 0) return false
+                            write(TvWire().child(90, TvWire().text(1, action.link)))
+                        }
+                    }
+                    return true
                 }
             }
         }
         throw IOException("TV did not finish connecting")
     }
 }
+
+internal class UnsupportedTvAction(message: String) : IOException(message)
 
 private fun InputStream.readLength(): Int {
     val length = readVarint()

@@ -83,6 +83,17 @@ internal object TvWake {
             onResult("A wake request was just sent or is still sending.")
             return
         }
+        requestSignal(context, target) { problem ->
+            onResult(problem ?: "Wake signal sent. Check whether the TV picture came back.")
+        }
+    }
+
+    // Also used before an app launch, which can wait for a wake request already in progress.
+    fun requestSignal(context: Context, target: WakeTarget, onResult: (String?) -> Unit) {
+        if (sending || SystemClock.elapsedRealtime() - lastSent < 4_000L) {
+            onResult(null)
+            return
+        }
         sending = true
         val app = context.applicationContext
         Thread({
@@ -96,7 +107,7 @@ internal object TvWake {
             main.post {
                 sending = false
                 if (result == null) lastSent = SystemClock.elapsedRealtime()
-                onResult(result ?: "Wake signal sent. Check whether the TV picture came back.")
+                onResult(result)
             }
         }, "Jarvis TV wake").start()
     }
