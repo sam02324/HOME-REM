@@ -1,6 +1,6 @@
 # Jarvis
 
-Jarvis will let an Android phone control a compatible smart TV over the local network using a double clap or an optional voice command. The planned app uses Kotlin, Jetpack Compose, and `AudioRecord`. Audio stays on the phone and is processed in memory. The project requires no additional hardware, subscriptions, or paid APIs.
+Jarvis will let an Android phone control and troubleshoot a compatible smart TV over the local network. Type in chat, clap twice, or enable hands-free voice commands. The planned app uses Kotlin, Jetpack Compose, and `AudioRecord`. Audio stays on the phone and is processed in memory. The project requires no additional hardware, subscriptions, or paid APIs.
 
 ## Phase 1 · Check the Vu TV and OPPO
 
@@ -8,7 +8,7 @@ The Vu reports **HiSmartTV A4** and **Android TV 9**, with an October 2020 softw
 
 The OPPO A57 runs **Android 6.0.1 (API 23)** and **ColorOS 3.0**. Keep `minSdk` at 23 and verify that Compose and its dependencies support that level. Some newer AndroidX versions require API 24. Microphone capture with the screen off still needs testing on this phone. [Android version table](https://developer.android.com/guide/topics/manifest/uses-sdk-element) · [AndroidX release notes](https://developer.android.com/jetpack/androidx/versions/all-channel)
 
-A local check detected Android TV Remote v2 on the TV and reached both TCP ports, `6466` for remote control and `6467` for pairing. Pairing, power commands, standby wake, and recovery after a power cut still need a live test. [Android TV Remote v2 implementation](https://github.com/tronikos/androidtvremote2/blob/main/src/androidtvremote2/androidtv_remote.py)
+A local check detected Android TV Remote v2 on the TV and reached both TCP ports, `6466` for remote control and `6467` for pairing. The Google TV remote works on the OPPO. Power-off, standby wake, and recovery after a power cut still need a live test. [Android TV Remote v2 implementation](https://github.com/tronikos/androidtvremote2/blob/main/src/androidtvremote2/androidtv_remote.py)
 
 1. **Test the phone remote while the TV is on.** Connect both devices to the same home Wi-Fi. If the free **Google TV** app on the OPPO offers **TVs nearby** or **Remote**, select the Vu and enter the code displayed on it. Confirm that a navigation button works. If the OPPO can't install the app or the remote option is missing, use a compatible phone you already have or a paired Remote v2 client on the Windows PC for the TV test. The OPPO can still be the phone that runs Jarvis. [Google TV pairing instructions](https://support.google.com/googletv/answer/11136134)
 2. **Test power during normal standby.** With the TV plugged in, use the phone remote to turn it off. Try to wake it from the phone after **1 minute**. Repeat from a fresh standby cycle after **15–30 minutes** so the first wake attempt doesn't affect the second. For the longer test, close and reopen the remote after the wait to check whether it can reconnect. Keep mobile data and Bluetooth off after pairing if the remote still works in that configuration. Record whether the TV wakes and whether the phone remote reconnects. If wake fails, look under **Network & Internet** or **Power & Energy** for settings such as **Network standby**, **Quick start**, or **Wake on Wi-Fi**. Record the exact names and retest if one is available.
@@ -43,6 +43,12 @@ If a Windows PC is already on the same Wi-Fi, an optional check for an Android T
 | The phone app pairs but wake is inconsistent | Repeat the test for longer standby, and compare the TV's network and power settings before selecting a control method. |
 | The TV uses a different OS or pairing never works | Use the model number to look for a documented local control method before choosing a protocol. |
 
+## Jarvis chat interface
+
+Use an original dark theme with a simple conversation layout. Keep the text box and send button visible, with optional voice input and quick actions for TV power and connection status. Put pairing, clap sensitivity, and hands-free voice controls in settings. Keep recent messages on the phone and let the user clear them.
+
+Start with typed requests such as “Turn on the TV”, “Turn it off”, “Is the TV connected?”, and “Why won't it wake?”. Handle these requests locally. Base troubleshooting replies on what the app can observe, such as Wi-Fi availability, whether the paired TV responds, and whether its current power state is known. For example, if the TV is unreachable, say the app can't confirm its power state. Show the result of each clap or voice command in the same conversation.
+
 ## Development after the compatibility check
 
 1. Prove manual TV power control over the supported local connection. Track unknown or unreachable TV state and avoid replaying a power toggle after reconnecting.
@@ -50,4 +56,5 @@ If a Windows PC is already on the same Wi-Fi, an optional check for an Android T
 3. Add the microphone foreground service and verify on the actual OPPO with the screen off. On recent Android versions, the user starts the listener from the open app. A phone reboot can require opening the app and starting it again. TV and router reconnects are separate from phone reboot behavior. [Android microphone foreground services](https://developer.android.com/develop/background-work/services/fgs/service-types#microphone)
 4. Connect verified clap events to the TV. Test Wi-Fi loss, address changes, standby, and router recovery. Give the user a clear status when the TV is unreachable.
 5. Add optional hands-free voice commands with a separate on/off switch for voice listening. Start with “Jarvis, turn on the TV” and “Jarvis, turn off the TV”. Test a small offline English keyword model with sherpa-onnx on the OPPO A57. Use the same microphone stream as the clap detector. Test recognition with the screen off and with TV audio playing, and check battery use before enabling hands-free voice by default. A voice command requests a specific power state. Both inputs use the same TV connection and standby limits. [sherpa-onnx keyword spotting](https://k2-fsa.github.io/sherpa/onnx/kws/index.html)
-6. Build the installable APK through GitHub Actions once the Android project is ready. Verify that the APK installs on the OPPO A57.
+6. Build the Compose chat screen and connect typed TV commands and troubleshooting to the same local TV controller used by the clap and voice features. Verify that replies reflect what the app can confirm and that the text box stays visible while typing on the OPPO A57.
+7. Build the installable APK through GitHub Actions once the Android project is ready. Verify that the APK installs on the OPPO A57.
