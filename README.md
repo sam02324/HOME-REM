@@ -1,0 +1,49 @@
+# ClapControl
+
+ClapControl will let an Android phone listen for two claps and control a compatible smart TV over the local network. The planned app uses Kotlin, Jetpack Compose, and `AudioRecord`. Audio stays on the phone and is processed in memory. The project requires no additional hardware, subscriptions, or paid APIs.
+
+## Phase 1 · Check the Vu TV and OPPO
+
+The exact TV model and phone Android version are pending. Vu documents Wi-Fi setup, but its general support page doesn't establish Wi-Fi standby, remote wake, or power restoration behavior for this TV. [Vu support](https://vutvs.com/pages/repair-customer-support)
+
+1. **Identify both devices.** On the TV, check **Settings → System → About** or **Settings → Device Preferences → About**. If the model is generic, use the model number on the rear label. Note the TV OS and firmware version if shown. On the OPPO, open **Settings → About phone/device** and note the model, Android version, and ColorOS version. [OPPO support](https://support.oppo.com/au/answer/?aid=2029468)
+2. **Test the phone remote while the TV is on.** For an Android TV or Google TV, connect both devices to the same home Wi-Fi. Open the free **Google TV** app on the OPPO, tap **TVs nearby** or **Remote**, select the TV, and enter the code displayed on it. Confirm that a navigation button works. If the old OPPO can't install the Google TV app, record that separately from TV compatibility. [Google TV pairing instructions](https://support.google.com/googletv/answer/11136134)
+3. **Test power during normal standby.** With the TV plugged in, use the phone remote to turn it off. Try to wake it from the phone after **1 minute**. Repeat from a fresh standby cycle after **15–30 minutes** so the first wake attempt doesn't affect the second. For the longer test, close and reopen the remote after the wait to check whether it can reconnect. Keep mobile data and Bluetooth off after pairing if the remote still works in that configuration. Record whether the TV wakes and whether the phone remote reconnects. If wake fails, look under **Network & Internet** or **Power & Energy** for settings such as **Network standby**, **Quick start**, or **Wake on Wi-Fi**. Record the exact names and retest if one is available.
+4. **Test a Wi-Fi interruption.** While the TV is on, turn the phone's Wi-Fi off for 30 seconds, then reconnect it to the same network. Check that the phone remote controls the TV again without a fresh pairing code. This isolates a temporary phone disconnect from a loss of TV power.
+5. **Test power restoration.** When convenient and while the TV is idle, put it in standby. Switch off its power at the wall for 30 seconds, then restore it. Keep the router on for this first test. Wait up to 3 minutes and record what the TV does on its own. Try the phone remote before touching the physical remote. If it fails, turn the TV on with the physical remote and check whether Wi-Fi and the saved phone pairing return. If practical, repeat with both the TV and router losing power and wait until the router has finished restarting. Record each result separately.
+
+Use this template to report results in the project chat. Pairing codes, serial numbers, and network credentials can stay on the devices.
+
+```text
+Vu model / TV OS / firmware:
+OPPO model / Android / ColorOS:
+Google TV remote app available / paired / navigation works:
+Phone remote turns TV off:
+Wake after 1 minute / 15–30 minutes:
+Network standby or power recovery setting, if present:
+Phone Wi-Fi reconnects without re-pairing:
+After TV-only power cut, TV starts or stays in standby:
+Phone remote works after power returns without physical remote:
+If manual power-on was needed, Wi-Fi and pairing return:
+After TV + router power cut, TV and phone remote behavior:
+```
+
+If a Windows PC is already on the same Wi-Fi, an optional check for an Android TV Remote v2 endpoint is `Test-NetConnection -ComputerName <TV-IP> -Port 6466 -InformationLevel Quiet`. Replace `<TV-IP>` with the TV's current address before running it. Try it while the TV is on and again during each standby test. A successful TCP connection only confirms that the port responds. Verify power with the paired remote. A failed check can also mean the address changed or the network isolates devices. [Android TV Remote v2 implementation](https://github.com/tronikos/androidtvremote2/blob/main/src/androidtvremote2/androidtv_remote.py)
+
+## What the tests decide
+
+| Observed behavior | Next step |
+| --- | --- |
+| Phone remote turns the TV off and wakes it after extended standby | Confirm both directions with a paired local Android TV Remote v2 client. Test without internet access when practical before making an offline claim. |
+| TV switches off but loses network access in standby | Check the exact model and firmware for documented Wake-on-Wi-Fi or network standby. Verify any supported wake method on the existing connection. Wired Wake-on-LAN support alone doesn't establish Wi-Fi wake support. |
+| The TV works in standby but requires the physical remote after a power cut | Support normal standby. Restore the app connection once the TV reappears. A TV that starts with both its network and wake receiver disabled cannot be switched on over Wi-Fi in that state. |
+| The phone app pairs but wake is inconsistent | Repeat the test for longer standby, and compare the TV's network and power settings before selecting a control method. |
+| The TV uses a different OS or pairing never works | Use the model number to look for a documented local control method before choosing a protocol. |
+
+## Development after the compatibility check
+
+1. Prove manual TV power control over the supported local connection. Track unknown or unreachable TV state and avoid replaying a power toggle after reconnecting.
+2. Build a clap detector with adjustable sensitivity, an adaptive noise floor, and a narrow double-clap timing window. First verify detections without sending commands. Test single claps, intentional pairs, speech, music, and TV audio at the usual listening volume.
+3. Add the microphone foreground service and verify on the actual OPPO with the screen off. On recent Android versions, the user starts the listener from the open app. A phone reboot can require opening the app and starting it again. TV and router reconnects are separate from phone reboot behavior. [Android microphone foreground services](https://developer.android.com/develop/background-work/services/fgs/service-types#microphone)
+4. Connect verified clap events to the TV. Test Wi-Fi loss, address changes, standby, and router recovery. Give the user a clear status when the TV is unreachable.
+5. Build the installable APK through GitHub Actions once the Android project is ready. Use the Android version on the OPPO to select the minimum SDK and Compose dependencies.
