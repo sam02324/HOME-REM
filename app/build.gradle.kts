@@ -12,8 +12,8 @@ android {
         applicationId = "com.home.rem.jarvis.compat"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-compat"
+        versionCode = 2
+        versionName = "0.1.1-compat"
     }
 
     buildFeatures { compose = true }

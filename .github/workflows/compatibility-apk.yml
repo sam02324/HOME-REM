@@ -17,8 +17,10 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Install Android build tools
-        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Install Android SDK and build tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0'
       - name: Build and check the APK
         run: |
           bash ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
