@@ -26,6 +26,7 @@ internal object ClapSession {
     var listening by mutableStateOf(false)
     var detections by mutableStateOf(0)
     var problem by mutableStateOf<String?>(null)
+    var wakeFeedback by mutableStateOf<String?>(null)
     var sensitivity by mutableStateOf(0.5f)
         private set
 
@@ -40,6 +41,7 @@ internal object ClapSession {
 
 class ClapService : Service() {
     private val main = Handler(Looper.getMainLooper())
+    private val wakeSettings by lazy { WakeSettings(this) }
     @Volatile private var running = false
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -70,6 +72,7 @@ class ClapService : Service() {
         }
 
         ClapSession.problem = null
+        ClapSession.wakeFeedback = null
         ClapSession.detections = 0
         ClapSession.listening = true
         running = true
@@ -104,7 +107,9 @@ class ClapService : Service() {
                         offset = 0
                         heardMs += 10
                         if (detector.accept(frame, heardMs, ClapSession.sampleSensitivity)) {
-                            main.post { if (running) ClapSession.detections++ }
+                            main.post {
+                                if (running) handleDoubleClap()
+                            }
                         }
                     }
                 }
@@ -119,6 +124,15 @@ class ClapService : Service() {
                     stopSelf()
                 }
             }
+        }
+    }
+
+    private fun handleDoubleClap() {
+        ClapSession.detections++
+        if (!wakeSettings.clapEnabled) return
+        val target = wakeSettings.target ?: return
+        TvWake.request(this, target) { result ->
+            if (running) ClapSession.wakeFeedback = result
         }
     }
 

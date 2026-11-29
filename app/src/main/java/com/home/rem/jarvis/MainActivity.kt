@@ -18,16 +18,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,10 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.io.IOException
-import java.net.InetAddress
 import java.net.InetSocketAddress
 
 class MainActivity : ComponentActivity() {
+    private val wakeSettings by lazy { WakeSettings(this) }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         startListener()
     }
@@ -62,7 +67,9 @@ class MainActivity : ComponentActivity() {
                 surface = Color(0xFF1C272A),
                 secondaryContainer = Color(0xFF273A3A),
             )) {
-                JarvisChat(::toggleListener, ::checkTv)
+                JarvisChat(wakeSettings, ::toggleListener, ::checkTv) { target, result ->
+                    TvWake.request(this, target, result)
+                }
             }
         }
     }
@@ -95,16 +102,13 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION") // Compatible with Android 6, including Wi-Fi without internet access.
     private fun checkTv(address: String, onResult: (String) -> Unit) {
         Thread({
-            val octets = address.split('.').map(String::toIntOrNull)
-            val ip = if (octets.size == 4 && octets.all { it != null && it in 0..255 }) {
-                InetAddress.getByAddress(octets.map { requireNotNull(it).toByte() }.toByteArray())
-            } else null
+            val ip = localIpv4(address)
             val manager = getSystemService(ConnectivityManager::class.java)
             val wifi = manager.allNetworks.firstOrNull {
                 manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
             }
             val result = when {
-                ip == null || (!ip.isSiteLocalAddress && !ip.isLinkLocalAddress) ->
+                ip == null ->
                     "Enter the TV's local IPv4 address, from its Wi-Fi settings. Example: Check TV 192.168.1.20"
                 wifi == null -> "Connect this phone to the same Wi-Fi as the TV and try again."
                 else -> {
@@ -129,11 +133,17 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun JarvisChat(toggleListener: () -> Unit, checkTv: (String, (String) -> Unit) -> Unit) {
+private fun JarvisChat(
+    wakeSettings: WakeSettings,
+    toggleListener: () -> Unit,
+    checkTv: (String, (String) -> Unit) -> Unit,
+    wakeTv: (WakeTarget, (String) -> Unit) -> Unit,
+) {
     var draft by rememberSaveable { mutableStateOf("") }
     var messages by rememberSaveable {
-        mutableStateOf(arrayListOf("Start the clap test or check whether your TV responds over Wi-Fi."))
+        mutableStateOf(arrayListOf("Set up the Vu, then type “Wake TV” or enable wake on double clap."))
     }
+    var settingUp by rememberSaveable { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(messages) { listState.animateScrollToItem(messages.lastIndex) }
@@ -146,15 +156,44 @@ private fun JarvisChat(toggleListener: () -> Unit, checkTv: (String, (String) ->
         draft = ""
         add("You: $text")
         val address = Regex("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}").find(text)?.value
-        if (address != null) {
+        val normalized = text.lowercase().trimEnd('.', '!', '?')
+        if (normalized in setOf("wake tv", "wake the tv", "turn on the tv", "turn on tv")) {
+            val target = wakeSettings.target
+            if (target == null) {
+                add("Set up your TV first so I know which device to wake.")
+                settingUp = true
+            } else {
+                checking = true
+                wakeTv(target) { result ->
+                    add(result)
+                    checking = false
+                }
+            }
+        } else if (address != null || normalized == "check tv") {
+            val checkAddress = address ?: wakeSettings.target?.address?.hostAddress
+            if (checkAddress == null) {
+                add("Enter the TV's IP address after “Check TV”, or save it in TV setup.")
+                return
+            }
             checking = true
-            checkTv(address) { result ->
+            checkTv(checkAddress) { result ->
                 add(result)
                 checking = false
             }
         } else {
-            add("Try “Check TV” followed by the TV's IP address. This preview checks the connection and listens for claps.")
+            add("Try “Wake TV” or “Check TV”. Use Google TV for turning the TV off in this preview.")
         }
+    }
+
+    if (settingUp) {
+        WakeSetupDialog(wakeSettings, onClose = { settingUp = false }, onSave = {
+            settingUp = false
+            add(if (wakeSettings.clapEnabled) {
+                "TV saved. Start listening to wake it with two claps."
+            } else {
+                "TV saved. Type “Wake TV” to send a wake signal."
+            })
+        })
     }
 
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -163,7 +202,7 @@ private fun JarvisChat(toggleListener: () -> Unit, checkTv: (String, (String) ->
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Jarvis", style = MaterialTheme.typography.headlineMedium)
-            Text("Compatibility preview", color = MaterialTheme.colorScheme.primary)
+            Text("Wi-Fi wake preview", color = MaterialTheme.colorScheme.primary)
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(), state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -180,6 +219,7 @@ private fun JarvisChat(toggleListener: () -> Unit, checkTv: (String, (String) ->
             }
             Text("Double claps detected: ${ClapSession.detections}")
             ClapSession.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            ClapSession.wakeFeedback?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             if (ClapSession.listening) {
                 Text("Sensitivity")
                 Slider(value = ClapSession.sensitivity, onValueChange = ClapSession::adjust,
@@ -187,9 +227,9 @@ private fun JarvisChat(toggleListener: () -> Unit, checkTv: (String, (String) ->
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = toggleListener) {
-                    Text(if (ClapSession.listening) "Stop clap test" else "Start clap test")
+                    Text(if (ClapSession.listening) "Stop listening" else "Start listening")
                 }
-                OutlinedButton(onClick = { draft = "Check TV " }) { Text("Check TV") }
+                OutlinedButton(onClick = { settingUp = true }) { Text("TV setup") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -202,4 +242,37 @@ private fun JarvisChat(toggleListener: () -> Unit, checkTv: (String, (String) ->
             }
         }
     }
+}
+
+@Composable
+private fun WakeSetupDialog(settings: WakeSettings, onClose: () -> Unit, onSave: () -> Unit) {
+    val saved = remember { settings.target }
+    var address by rememberSaveable { mutableStateOf(saved?.address?.hostAddress.orEmpty()) }
+    var mac by rememberSaveable { mutableStateOf(saved?.macAddress.orEmpty()) }
+    var clapEnabled by rememberSaveable { mutableStateOf(settings.clapEnabled) }
+    val target = WakeTarget.parse(address, mac)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("TV setup") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Enter the TV's IP address and Wi-Fi MAC address. On the Vu, check Network & Internet or About → Status.")
+                OutlinedTextField(address, { address = it.take(15) }, label = { Text("TV IP address") }, singleLine = true)
+                OutlinedTextField(mac, { mac = it.take(17) }, label = { Text("TV Wi-Fi MAC address") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(clapEnabled, { clapEnabled = it })
+                    Text("Wake on double clap")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = target != null, onClick = {
+                if (target != null) {
+                    settings.save(target, clapEnabled)
+                    onSave()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }

@@ -21,6 +21,14 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-36 build-tools;35.0.0'
+      - name: Restore the preview signing key
+        env:
+          JARVIS_PREVIEW_KEYSTORE: ${{ secrets.JARVIS_PREVIEW_KEYSTORE }}
+        run: |
+          test -n "$JARVIS_PREVIEW_KEYSTORE"
+          umask 077
+          mkdir -p "$HOME/.android"
+          printf '%s' "$JARVIS_PREVIEW_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
       - name: Build and check the APK
         run: |
           bash ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
@@ -33,5 +41,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" jarvis-compat.apk --verify-tag --prerelease \
-            --title 'Jarvis compatibility preview' \
-            --notes 'Android 6.0 or newer. Test screen-off double-clap detection and check TV reachability over Wi-Fi. Voice commands and TV power control are planned for a later build.'
+            --title 'Jarvis Wi-Fi wake preview' \
+            --notes 'Android 6.0 or newer. Configure the TV Wi-Fi MAC and local IP, then wake it with a double clap or the chat command Wake TV. Use Google TV for manual control. Voice commands are planned for a later build.'
