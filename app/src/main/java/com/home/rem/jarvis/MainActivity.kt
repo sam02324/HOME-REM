@@ -221,7 +221,7 @@ private fun JarvisChat(
             ClapSession.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             ClapSession.wakeFeedback?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             if (ClapSession.listening) {
-                Text("Sensitivity")
+                Text("Clap sensitivity")
                 Slider(value = ClapSession.sensitivity, onValueChange = ClapSession::adjust,
                     modifier = Modifier.fillMaxWidth())
             }

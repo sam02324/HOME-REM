@@ -45,4 +45,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" jarvis.apk --verify-tag --prerelease \
             --title 'Jarvis Wi-Fi wake preview' \
-            --notes 'Android 6.0 or newer. Configure the TV Wi-Fi MAC and local IP, then wake it with a double clap or the chat command Wake TV. Use Google TV for manual control. Voice commands are planned for a later build.'
+            --notes 'Android 6.0 or newer. This update tightens double-clap filtering to reduce false wakes. Install over the signed Jarvis v0.2 APK to keep TV setup. Wake TV in chat and Google TV manual controls are available. Voice commands are planned for a later build.'

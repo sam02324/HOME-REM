@@ -27,10 +27,10 @@ internal object ClapSession {
     var detections by mutableStateOf(0)
     var problem by mutableStateOf<String?>(null)
     var wakeFeedback by mutableStateOf<String?>(null)
-    var sensitivity by mutableStateOf(0.5f)
+    var sensitivity by mutableStateOf(0.4f)
         private set
 
-    @Volatile var sampleSensitivity = 0.5f
+    @Volatile var sampleSensitivity = 0.4f
         private set
 
     fun adjust(value: Float) {
