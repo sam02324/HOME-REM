@@ -1,6 +1,6 @@
 # ClapControl
 
-ClapControl will let an Android phone listen for two claps and control a compatible smart TV over the local network. The planned app uses Kotlin, Jetpack Compose, and `AudioRecord`. Audio stays on the phone and is processed in memory. The project requires no additional hardware, subscriptions, or paid APIs.
+ClapControl will let an Android phone control a compatible smart TV over the local network using a double clap or an optional voice command. The planned app uses Kotlin, Jetpack Compose, and `AudioRecord`. Audio stays on the phone and is processed in memory. The project requires no additional hardware, subscriptions, or paid APIs.
 
 ## Phase 1 · Check the Vu TV and OPPO
 
@@ -49,4 +49,5 @@ If a Windows PC is already on the same Wi-Fi, an optional check for an Android T
 2. Build a clap detector with adjustable sensitivity, an adaptive noise floor, and a narrow double-clap timing window. First verify detections without sending commands. Test single claps, intentional pairs, speech, music, and TV audio at the usual listening volume.
 3. Add the microphone foreground service and verify on the actual OPPO with the screen off. On recent Android versions, the user starts the listener from the open app. A phone reboot can require opening the app and starting it again. TV and router reconnects are separate from phone reboot behavior. [Android microphone foreground services](https://developer.android.com/develop/background-work/services/fgs/service-types#microphone)
 4. Connect verified clap events to the TV. Test Wi-Fi loss, address changes, standby, and router recovery. Give the user a clear status when the TV is unreachable.
-5. Build the installable APK through GitHub Actions once the Android project is ready. Verify that the APK installs on the OPPO A57.
+5. Add optional hands-free voice commands with a separate on/off switch for voice listening. Start with “Clap Control, turn on the TV” and “Clap Control, turn off the TV”. Test a small offline English keyword model with sherpa-onnx on the OPPO A57. Use the same microphone stream as the clap detector. Test recognition with the screen off and with TV audio playing, and check battery use before enabling hands-free voice by default. A voice command requests a specific power state. Both inputs use the same TV connection and standby limits. [sherpa-onnx keyword spotting](https://k2-fsa.github.io/sherpa/onnx/kws/index.html)
+6. Build the installable APK through GitHub Actions once the Android project is ready. Verify that the APK installs on the OPPO A57.
