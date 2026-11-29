@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -139,11 +141,13 @@ private fun JarvisChat(
     checkTv: (String, (String) -> Unit) -> Unit,
     wakeTv: (WakeTarget, (String) -> Unit) -> Unit,
 ) {
+    val context = LocalContext.current
     var draft by rememberSaveable { mutableStateOf("") }
     var messages by rememberSaveable {
         mutableStateOf(arrayListOf("Set up the Vu, then type “Wake TV” or enable wake on double clap."))
     }
     var settingUp by rememberSaveable { mutableStateOf(false) }
+    var pairingTarget by remember { mutableStateOf<WakeTarget?>(null) }
     var checking by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(messages) { listState.animateScrollToItem(messages.lastIndex) }
@@ -169,6 +173,25 @@ private fun JarvisChat(
                     checking = false
                 }
             }
+        } else if (normalized in setOf("turn off the tv", "turn off tv", "turn the tv off", "turn it off", "tv off", "standby")) {
+            val target = wakeSettings.target
+            when {
+                target == null -> {
+                    add("Set up the TV address before using power commands.")
+                    settingUp = true
+                }
+                !TvStandby.paired(context, target) -> {
+                    add("Pair Jarvis with the TV first. Then send your off command again.")
+                    pairingTarget = target
+                }
+                else -> {
+                    checking = true
+                    TvStandby.request(context, target) { result ->
+                        add(result)
+                        checking = false
+                    }
+                }
+            }
         } else if (address != null || normalized == "check tv") {
             val checkAddress = address ?: wakeSettings.target?.address?.hostAddress
             if (checkAddress == null) {
@@ -181,7 +204,7 @@ private fun JarvisChat(
                 checking = false
             }
         } else {
-            add("Try “Wake TV” or “Check TV”. Use Google TV for turning the TV off in this preview.")
+            add("Try “Wake TV”, “Turn off the TV”, or “Check TV”.")
         }
     }
 
@@ -189,10 +212,16 @@ private fun JarvisChat(
         WakeSetupDialog(wakeSettings, onClose = { settingUp = false }, onSave = {
             settingUp = false
             add(if (wakeSettings.clapEnabled) {
-                "TV saved. Start listening to wake it with two claps."
+                "TV saved. Start listening to wake it with two claps. Restart listening if you changed the voice setting."
             } else {
-                "TV saved. Type “Wake TV” to send a wake signal."
+                "TV saved. Type “Wake TV” or start listening for any voice commands you enabled."
             })
+        })
+    }
+    pairingTarget?.let { target ->
+        TvPairDialog(target, onClose = { pairingTarget = null }, onPaired = {
+            pairingTarget = null
+            add("TV paired. You can now send “Turn off the TV”.")
         })
     }
 
@@ -201,8 +230,13 @@ private fun JarvisChat(
             Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Jarvis", style = MaterialTheme.typography.headlineMedium)
-            Text("Wi-Fi wake preview", color = MaterialTheme.colorScheme.primary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Jarvis", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                TextButton(onClick = {
+                    val target = wakeSettings.target
+                    if (target == null) settingUp = true else pairingTarget = target
+                }) { Text("Pair TV") }
+            }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(), state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -220,6 +254,7 @@ private fun JarvisChat(
             Text("Double claps detected: ${ClapSession.detections}")
             ClapSession.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             ClapSession.wakeFeedback?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            ClapSession.voiceStatus?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             if (ClapSession.listening) {
                 Text("Clap sensitivity")
                 Slider(value = ClapSession.sensitivity, onValueChange = ClapSession::adjust,
@@ -250,6 +285,7 @@ private fun WakeSetupDialog(settings: WakeSettings, onClose: () -> Unit, onSave:
     var address by rememberSaveable { mutableStateOf(saved?.address?.hostAddress.orEmpty()) }
     var mac by rememberSaveable { mutableStateOf(saved?.macAddress.orEmpty()) }
     var clapEnabled by rememberSaveable { mutableStateOf(settings.clapEnabled) }
+    var voiceEnabled by rememberSaveable { mutableStateOf(settings.voiceEnabled) }
     val target = WakeTarget.parse(address, mac)
     AlertDialog(
         onDismissRequest = onClose,
@@ -263,16 +299,69 @@ private fun WakeSetupDialog(settings: WakeSettings, onClose: () -> Unit, onSave:
                     Checkbox(clapEnabled, { clapEnabled = it })
                     Text("Wake on double clap")
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(voiceEnabled, { voiceEnabled = it })
+                    Text("Offline voice commands")
+                }
+                if (voiceEnabled) Text("Say “Jarvis, turn on the TV” or “Jarvis, turn off the TV”. Pair the TV for power-off.")
             }
         },
         confirmButton = {
             TextButton(enabled = target != null, onClick = {
                 if (target != null) {
-                    settings.save(target, clapEnabled)
+                    settings.save(target, clapEnabled, voiceEnabled)
                     onSave()
                 }
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun TvPairDialog(target: WakeTarget, onClose: () -> Unit, onPaired: () -> Unit) {
+    val context = LocalContext.current
+    var pin by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("Requesting a code from the TV…") }
+    var waitingForPin by remember { mutableStateOf(false) }
+    var submitting by remember { mutableStateOf(false) }
+
+    DisposableEffect(target) {
+        var active = true
+        TvStandby.beginPairing(context, target) { error ->
+            if (active) {
+                waitingForPin = error == null
+                message = error ?: "Enter the six characters shown on your TV."
+            }
+        }
+        onDispose {
+            active = false
+            TvStandby.cancelPairing()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!submitting) onClose() },
+        title = { Text("Pair TV") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(message)
+                if (waitingForPin) {
+                    OutlinedTextField(pin, { raw -> pin = raw.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(6) },
+                        label = { Text("TV pairing code") }, singleLine = true, enabled = !submitting)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = waitingForPin && pin.length == 6 && !submitting, onClick = {
+                submitting = true
+                TvStandby.enterCode(context, pin) { problem ->
+                    submitting = false
+                    if (problem == null) onPaired()
+                    else message = problem
+                }
+            }) { Text("Pair") }
+        },
+        dismissButton = { TextButton(onClick = onClose, enabled = !submitting) { Text("Close") } },
     )
 }

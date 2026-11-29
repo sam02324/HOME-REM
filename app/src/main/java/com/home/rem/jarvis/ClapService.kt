@@ -27,6 +27,7 @@ internal object ClapSession {
     var detections by mutableStateOf(0)
     var problem by mutableStateOf<String?>(null)
     var wakeFeedback by mutableStateOf<String?>(null)
+    var voiceStatus by mutableStateOf<String?>(null)
     var sensitivity by mutableStateOf(0.4f)
         private set
 
@@ -54,7 +55,7 @@ class ClapService : Service() {
         }
         if (running) return START_NOT_STICKY
         try {
-            val notification = notification()
+            val notification = notification(wakeSettings.voiceEnabled)
             if (Build.VERSION.SDK_INT >= 30) {
                 startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             } else {
@@ -73,6 +74,7 @@ class ClapService : Service() {
 
         ClapSession.problem = null
         ClapSession.wakeFeedback = null
+        ClapSession.voiceStatus = if (wakeSettings.voiceEnabled) "Loading offline voice…" else null
         ClapSession.detections = 0
         ClapSession.listening = true
         running = true
@@ -81,8 +83,11 @@ class ClapService : Service() {
     }
 
     private fun capture() {
+        var voice: OfflineVoice? = null
         try {
             check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            if (wakeSettings.voiceEnabled) voice = startVoice()
+            if (!running) return
             val rate = 16_000
             val channels = AudioFormat.CHANNEL_IN_MONO
             val format = AudioFormat.ENCODING_PCM_16BIT
@@ -111,6 +116,17 @@ class ClapService : Service() {
                                 if (running) handleDoubleClap()
                             }
                         }
+                        voice?.let { listener ->
+                            try {
+                                listener.accept(frame)?.let { command ->
+                                    main.post { if (running) handleVoice(command) }
+                                }
+                            } catch (_: RuntimeException) {
+                                runCatching { listener.close() }
+                                voice = null
+                                main.post { if (running) ClapSession.voiceStatus = "Voice stopped. Clap detection is still running." }
+                            }
+                        }
                     }
                 }
                 main.post { if (running) stopSelf() }
@@ -124,7 +140,18 @@ class ClapService : Service() {
                     stopSelf()
                 }
             }
+        } finally {
+            runCatching { voice?.close() }
         }
+    }
+
+    private fun startVoice(): OfflineVoice? {
+        val recognizer = runCatching { OfflineVoice.open(this) }.getOrNull()
+        main.post {
+            if (running) ClapSession.voiceStatus = if (recognizer != null) "Offline voice is listening."
+                else "Offline voice couldn't start. Clap detection is still running."
+        }
+        return recognizer
     }
 
     private fun handleDoubleClap() {
@@ -136,7 +163,17 @@ class ClapService : Service() {
         }
     }
 
-    private fun notification(): Notification {
+    private fun handleVoice(command: VoiceCommand) {
+        if (!wakeSettings.voiceEnabled) return
+        val target = wakeSettings.target ?: return
+        val status: (String) -> Unit = { message -> if (running) ClapSession.wakeFeedback = message }
+        when (command) {
+            VoiceCommand.Wake -> TvWake.request(this, target, status)
+            VoiceCommand.Standby -> TvStandby.request(this, target, status)
+        }
+    }
+
+    private fun notification(voiceEnabled: Boolean): Notification {
         val channel = "clap_test"
         val manager = getSystemService(NotificationManager::class.java)
         val builder = if (Build.VERSION.SDK_INT >= 26) {
@@ -150,8 +187,8 @@ class ClapService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), pendingFlags)
         val stop = PendingIntent.getService(this, 1, Intent(this, ClapService::class.java).setAction(STOP), pendingFlags)
         return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Jarvis is listening for double claps")
-            .setContentText("Compatibility test")
+            .setContentTitle(if (voiceEnabled) "Jarvis is listening for claps and voice commands" else "Jarvis is listening for double claps")
+            .setContentText("TV controls")
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
@@ -162,6 +199,7 @@ class ClapService : Service() {
         running = false
         wakeLock?.let { if (it.isHeld) it.release() }
         ClapSession.listening = false
+        ClapSession.voiceStatus = null
         super.onDestroy()
     }
 

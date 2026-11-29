@@ -1,0 +1,9 @@
+Voice commands use Vosk for Android by Alpha Cephei and the Vosk small US English model 0.15.
+Project: https://github.com/alphacep/vosk-api
+Model and license: https://alphacephei.com/vosk/models
+Vosk and the English model are distributed under the Apache License, Version 2.0.
+
+Vosk uses Java Native Access (JNA), distributed here under the Apache License, Version 2.0.
+JNA project: https://github.com/java-native-access/jna
+
+The license text is included as Apache-2.0.txt.

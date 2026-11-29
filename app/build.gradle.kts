@@ -1,3 +1,8 @@
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,11 +17,12 @@ android {
         applicationId = "com.home.rem.jarvis.compat"
         minSdk = 23
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.1-compat"
+        versionCode = 5
+        versionName = "0.3.0-compat"
     }
 
     buildFeatures { compose = true }
+    androidResources { noCompress += "zip" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -25,9 +31,49 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+val voiceAssetDirectory = layout.buildDirectory.dir("generated/voice-assets")
+val voiceModel = voiceAssetDirectory.map { it.file("jarvis-en.zip") }
+val prepareVoiceModel by tasks.registering {
+    val digest = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498"
+    inputs.property("sourceSha256", digest)
+    outputs.file(voiceModel)
+    doLast {
+        fun sha256(file: File): String {
+            val hash = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    hash.update(buffer, 0, read)
+                }
+            }
+            return hash.digest().joinToString("") { "%02x".format(it) }
+        }
+        val output = voiceModel.get().asFile
+        if (output.isFile && sha256(output) == digest) return@doLast
+        output.parentFile.mkdirs()
+        val temporary = output.resolveSibling("jarvis-en.part")
+        try {
+            val connection = URI("https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip").toURL().openConnection()
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.getInputStream().use { input -> temporary.outputStream().use { input.copyTo(it) } }
+            check(sha256(temporary) == digest) { "Unexpected Jarvis voice model checksum" }
+            Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temporary.delete()
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(voiceAssetDirectory)
+tasks.named("preBuild") { dependsOn(prepareVoiceModel) }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3:1.3.2")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     testImplementation("junit:junit:4.13.2")
 }

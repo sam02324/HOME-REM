@@ -44,5 +44,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" jarvis.apk --verify-tag --prerelease \
-            --title 'Jarvis Wi-Fi wake preview' \
-            --notes 'Android 6.0 or newer. This update tightens double-clap filtering to reduce false wakes. Install over the signed Jarvis v0.2 APK to keep TV setup. Wake TV in chat and Google TV manual controls are available. Voice commands are planned for a later build.'
+            --title 'Jarvis offline voice and TV standby preview' \
+            --notes 'Android 6.0 or newer. Includes tighter wake-only clap detection, typed standby through Pair TV, and optional offline voice commands. Install over the signed Jarvis v0.2 APK to keep your TV setup. In TV setup, enable Offline voice commands, start listening, and say Jarvis, turn off the TV.'

@@ -60,10 +60,12 @@ internal class WakeSettings(context: Context) {
         get() = WakeTarget.parse(prefs.getString("ip", "").orEmpty(), prefs.getString("mac", "").orEmpty())
     val clapEnabled: Boolean
         get() = prefs.getBoolean("wake_on_clap", false)
+    val voiceEnabled: Boolean
+        get() = prefs.getBoolean("voice_commands", false)
 
-    fun save(target: WakeTarget, clapEnabled: Boolean) {
+    fun save(target: WakeTarget, clapEnabled: Boolean, voiceEnabled: Boolean) {
         prefs.edit().putString("ip", target.address.hostAddress).putString("mac", target.macAddress)
-            .putBoolean("wake_on_clap", clapEnabled).apply()
+            .putBoolean("wake_on_clap", clapEnabled).putBoolean("voice_commands", voiceEnabled).apply()
     }
 }
 
