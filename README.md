@@ -51,19 +51,21 @@ If a Windows PC is already on the same Wi-Fi, an optional check for an Android T
 
 ## Jarvis chat interface
 
-Use an original dark theme with a simple conversation layout. Keep the text box and send button visible, with optional voice input and quick actions for TV power and connection status. Put pairing, clap sensitivity, and hands-free voice controls in settings. Keep recent messages on the phone and let the user clear them.
+Use an original dark theme with a simple conversation layout. Keep the text box and send button visible, with optional voice input and a quick action for connection status. Put pairing, clap sensitivity, and hands-free voice controls in settings. Keep recent messages on the phone and let the user clear them.
 
 Start with typed requests such as “Turn on the TV”, “Turn it off”, “Is the TV connected?”, and “Why won't it wake?”. Handle these requests locally. Base troubleshooting replies on what the app can observe, such as Wi-Fi availability, whether the paired TV responds, and whether its current power state is known. For example, if the TV is unreachable, say the app can't confirm its power state. Show the result of each clap or voice command in the same conversation.
 
 ## Direct TV control from Jarvis
 
-Jarvis will send the same wake packet that worked from the PC, using the OPPO's home Wi-Fi connection. “Jarvis, turn on the TV” and the typed equivalent will request wake directly. A double clap can use the same wake action. To turn the TV off, Jarvis will use its own locally paired Android TV Remote v2 connection. The Google TV app served as a compatibility check. [Android Wi-Fi socket API](https://developer.android.com/reference/android/net/Network) · [Android TV Remote v2 implementation](https://github.com/tronikos/androidtvremote2/blob/main/src/androidtvremote2/remote.py)
+Use the Google TV app as the manual remote for power, navigation, and volume. Jarvis handles clap and voice automation and offers TV commands and troubleshooting in chat.
+
+Jarvis will send the same wake packet that worked from the PC, using the OPPO's home Wi-Fi connection. “Jarvis, turn on the TV” and the typed equivalent will request wake directly. A double clap can use the same wake action. To turn the TV off, Jarvis will use its own locally paired Android TV Remote v2 connection. [Android Wi-Fi socket API](https://developer.android.com/reference/android/net/Network) · [Android TV Remote v2 implementation](https://github.com/tronikos/androidtvremote2/blob/main/src/androidtvremote2/remote.py)
 
 Double claps request wake only. They never send a standby command or a power toggle, including while the TV is already on. Turning it off requires an explicit voice command or a deliberate chat action. If Jarvis can only confirm it sent the wake request, show that result. TCP reachability alone can't confirm that the picture is on. Repeat the wake test after extended standby and power restoration to determine what the TV can recover from.
 
 ## Development after the compatibility check
 
-1. Prove manual TV power control over the supported local connection. Track unknown or unreachable TV state and avoid replaying a power toggle after reconnecting.
+1. Verify wake and standby commands over the supported local connection before wiring up automation. Track unknown or unreachable TV state and avoid replaying a power toggle after reconnecting.
 2. Build a clap detector with adjustable sensitivity, an adaptive noise floor, and a narrow double-clap timing window. First verify detections without sending commands. Test single claps, intentional pairs, speech, music, and TV audio at the usual listening volume.
 3. Keep the microphone foreground service that passed the locked-phone test in the preview. Repeat that check after integrating TV control. On recent Android versions, the user starts the listener from the open app. A phone reboot can require opening the app and starting it again. TV and router reconnects are separate from phone reboot behavior. [Android microphone foreground services](https://developer.android.com/develop/background-work/services/fgs/service-types#microphone)
 4. Connect verified clap events to the wake action. Verify that clapping can wake the TV from standby and leaves the picture on while someone is watching. Test Wi-Fi loss, address changes, standby, and router recovery. Give the user a clear status when the TV is unreachable.
