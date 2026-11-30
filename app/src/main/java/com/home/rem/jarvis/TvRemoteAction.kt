@@ -5,6 +5,10 @@ import android.view.KeyEvent
 internal sealed interface TvRemoteAction {
     val label: String
 
+    data class SetVolume(val level: Int) : TvRemoteAction {
+        override val label get() = "Set volume to $level"
+    }
+
     enum class Key(val code: Int, override val label: String) : TvRemoteAction {
         Standby(KeyEvent.KEYCODE_SLEEP, "Turn off the TV"),
         Pause(KeyEvent.KEYCODE_MEDIA_PAUSE, "Pause playback"),

@@ -75,6 +75,24 @@ internal fun JarvisApp(
         }
     }
 
+    fun runRemote(selected: WakeTarget?, action: TvRemoteAction) {
+        when {
+            selected == null -> {
+                result("Save the TV’s IP and Wi‑Fi MAC address in Settings first.")
+                screen = Screen.Settings
+            }
+            !TvRemote.paired(context, selected) -> {
+                result("Open Settings → Pair TV for power off, Home, and volume. Then send the command again.")
+                pairing = selected
+            }
+            else -> {
+                pending = true
+                if (action == TvRemoteAction.Key.Standby) InstalledApps.cancelLaunch()
+                TvRemote.request(context, selected, action, result)
+            }
+        }
+    }
+
     fun runRequest(request: TvRequest) {
         val selected = settings.target
         val launch = request.remoteAction as? TvRemoteAction.Launch
@@ -105,15 +123,7 @@ internal fun JarvisApp(
                     TvWake.request(context, selected, result)
                 }
                 launch != null && InstalledApps.paired(context, selected) -> openInstalled(selected, launch.appName)
-                !TvRemote.paired(context, selected) -> {
-                    result("Pair Jarvis with your TV, then send that command again.")
-                    pairing = selected
-                }
-                else -> {
-                    pending = true
-                    if (request == TvRequest.Standby) InstalledApps.cancelLaunch()
-                    TvRemote.request(context, selected, requireNotNull(request.remoteAction), result)
-                }
+                else -> runRemote(selected, requireNotNull(request.remoteAction))
             }
         }
     }
@@ -125,11 +135,14 @@ internal fun JarvisApp(
         draft = ""
         Conversation.add(message, true)
         val command = TvRequest.normalize(message)
-        val direct = TvRequest.direct(command)
+        val words = SpokenTvCommands.clean(TvRequest.requestWords(command))
+        val direct = TvRequest.direct(command) ?: SpokenTvCommands.request(words)
         val implied = TvRequest.impliedPower(command)
         val requestedApp = InstalledApps.requestedName(command)
+        val volume = SpokenTvCommands.volume(words)
         when {
             command in setOf("list tv apps", "show tv apps", "installed tv apps", "what apps are installed on the tv") -> screen = Screen.Apps
+            volume != null -> runRemote(target, volume)
             direct != null -> runRequest(direct)
             implied != null -> proposedAction = implied
             command.startsWith("check tv ") && localIpv4(command.removePrefix("check tv ")) != null -> {

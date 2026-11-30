@@ -108,19 +108,28 @@ internal object TvRemote {
                 tryLaunch(launch)
             } else {
                 val response = runCatching {
-                    send(app, target, action)
-                    if (action == TvRemoteAction.Key.Standby) {
-                        "Standby command sent. Check whether the picture turned off."
-                    } else "Sent the ${action.label.lowercase()} command to the TV."
+                    val standbyConfirmed = withLink(app, target) { link ->
+                        link.frames.send(action)
+                        action == TvRemoteAction.Key.Standby && link.confirmStandby()
+                    }
+                    when (action) {
+                        TvRemoteAction.Key.Standby -> if (standbyConfirmed) "The TV reported standby."
+                            else "Standby command sent. Check whether the picture turned off."
+                        is TvRemoteAction.SetVolume -> "The TV confirmed volume ${action.level}."
+                        else -> "Sent the ${action.label.lowercase()} command to the TV."
+                    }
                 }.getOrElse { explain(it, "Couldn’t send the command. Check that the TV is on and connected.") }
                 main.post { result(response) }
             }
         }
     }
 
-    private fun send(context: Context, target: WakeTarget, action: TvRemoteAction): Boolean {
-        val trusted = pin(context, target) ?: throw RemoteProblem("Pair Jarvis with the TV in Settings first.")
-        return open(context, target, REMOTE_PORT, clientKey(), trusted).use { link -> link.frames.send(action) }
+    private fun send(context: Context, target: WakeTarget, action: TvRemoteAction): Boolean =
+        withLink(context, target) { it.frames.send(action) }
+
+    private fun <T> withLink(context: Context, target: WakeTarget, use: (Link) -> T): T {
+        val trusted = pin(context, target) ?: throw RemoteProblem("Open Jarvis Settings → Pair TV to enable power off, Home, and volume.")
+        return open(context, target, REMOTE_PORT, clientKey(), trusted).use(use)
     }
 
     private fun tryLaunch(launch: AppLaunch) {
@@ -265,6 +274,11 @@ internal object TvRemote {
     private class Link(private val socket: SSLSocket, val peer: X509Certificate) : Closeable {
         val frames = TvFrames(socket.inputStream, socket.outputStream)
         override fun close() = socket.close()
+
+        fun confirmStandby(): Boolean {
+            socket.soTimeout = 1_500
+            return frames.confirmStandby()
+        }
 
         fun exchange(field: Int, body: TvWire, expected: Int) {
             frames.write(TvWire().number(1, 2).number(2, 200).child(field, body))

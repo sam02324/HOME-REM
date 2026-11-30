@@ -84,6 +84,49 @@ class TvWireTest {
         }
     }
 
+    @Test
+    fun setsAnExactVolumeFromReportedLevelsAndAnswersPings() {
+        val configuration = TvWire().child(1, TvWire().number(1, 1 or 2 or 64))
+        val active = TvWire().child(2, TvWire())
+        val start = TvWire().child(40, TvWire().number(1, 1))
+        val inbound = frames(configuration, active, volume(14), start, volume(14),
+            TvWire().child(8, TvWire().number(1, 99)), volume(13), volume(12))
+        val outgoing = ByteArrayOutputStream()
+        assertTrue(TvFrames(ByteArrayInputStream(inbound), outgoing).send(TvRemoteAction.SetVolume(12)))
+        val reader = TvFrames(ByteArrayInputStream(outgoing.toByteArray()), ByteArrayOutputStream())
+        assertEquals(67, reader.read().child(1)?.number(1))
+        assertEquals(67, reader.read().child(2)?.number(1))
+        assertEquals(25, reader.read().child(10)?.number(1))
+        assertEquals(99, reader.read().child(9)?.number(1))
+        assertEquals(25, reader.read().child(10)?.number(1))
+        assertThrows(IOException::class.java) { reader.read() }
+    }
+
+    @Test
+    fun neverGuessesAVolumeWhenTheTvReportsNoLevel() {
+        val configuration = TvWire().child(1, TvWire().number(1, 2 or 64))
+        val start = TvWire().child(40, TvWire().number(1, 1))
+        val outgoing = ByteArrayOutputStream()
+        assertThrows(UnsupportedTvAction::class.java) {
+            TvFrames(ByteArrayInputStream(frames(configuration, start)), outgoing).send(TvRemoteAction.SetVolume(12))
+        }
+        val reader = TvFrames(ByteArrayInputStream(outgoing.toByteArray()), ByteArrayOutputStream())
+        reader.read()
+        assertThrows(IOException::class.java) { reader.read() }
+    }
+
+    private fun volume(level: Int) = TvWire().child(50, TvWire().number(6, 30).number(7, level))
+
+    @Test
+    fun onlyAStandbyReportConfirmsTheScreenWasTurnedOff() {
+        val awake = TvWire().child(40, TvWire().number(1, 1))
+        val asleep = TvWire().child(40, TvWire())
+        fun confirm(vararg events: TvWire) =
+            TvFrames(ByteArrayInputStream(frames(*events)), ByteArrayOutputStream()).confirmStandby()
+        assertFalse(confirm(awake))
+        assertTrue(confirm(awake, asleep))
+    }
+
     private fun frames(vararg messages: TvWire): ByteArray {
         val buffer = ByteArrayOutputStream()
         val writer = TvFrames(ByteArrayInputStream(ByteArray(0)), buffer)

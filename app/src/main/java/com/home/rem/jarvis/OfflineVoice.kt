@@ -16,7 +16,6 @@ internal class OfflineVoice private constructor(
     private val model: Model,
     private val recognizer: Recognizer,
     private val trigger: VoiceTrigger,
-    private val phrases: Set<String>,
 ) : Closeable {
     fun reset() = recognizer.reset()
 
@@ -25,7 +24,6 @@ internal class OfflineVoice private constructor(
         val result = JSONObject(recognizer.result)
         val words = result.optJSONArray("result") ?: return null
         val phrase = result.optString("text")
-        if (phrase !in phrases) return null
         val prefix = trigger.prefix(phrase) ?: return null
         val prefixWords = prefix.count { it == ' ' } + 1
         val firstWakeWord = if (prefix.startsWith("hey ") && prefixWords > 1) 1 else 0
@@ -56,12 +54,12 @@ internal class OfflineVoice private constructor(
         fun open(context: Context, trigger: VoiceTrigger, appCommands: Set<String>): OfflineVoice {
             val model = openModel(context)
             try {
-                val phrases = trigger.phrases(TvRequest.voiceCommands + appCommands + "test voice")
+                val phrases = trigger.phrases(SpokenTvCommands.grammar(appCommands))
                 val grammar = JSONArray(phrases.toList() + "[unk]").toString()
                 val recognizer = Recognizer(model, 16_000f, grammar)
                 try {
                     recognizer.setWords(true)
-                    return OfflineVoice(model, recognizer, trigger, phrases)
+                    return OfflineVoice(model, recognizer, trigger)
                 } catch (error: Throwable) {
                     runCatching { recognizer.close() }
                     throw error

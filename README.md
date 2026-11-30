@@ -2,7 +2,7 @@
 
 Jarvis is an Android TV assistant with a dark chat interface, Wi-Fi wake, playback controls, app launches and hands-free voice commands. It uses Kotlin and Jetpack Compose. TV commands, speech recognition, and optional language interpretation run locally.
 
-[Download Jarvis 1.4 for your phone](https://github.com/sam02324/HOME-REM/releases/download/v1.4.0/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses, pairing and any installed model. Android may require uninstalling an older APK that used a different signing key.
+[Download Jarvis 1.5 for your phone](https://github.com/sam02324/HOME-REM/releases/download/v1.5.0/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses, pairing and any installed model. Android may require uninstalling an older APK that used a different signing key.
 
 ## Set up a TV
 
@@ -18,11 +18,13 @@ Type **Check connection** to test reachability. A responding port cannot confirm
 | Task | Type in Jarvis or say after “Jarvis” |
 | --- | --- |
 | Pause or resume | **Pause the TV**, **Resume playback** |
-| Adjust sound | **Volume up**, **Volume down**, **Toggle mute** |
-| Navigate | **Go home**, **Go back**, **Move left/right/up/down**, **Press select** |
+| Adjust sound | **Set volume 12**, **Volume up**, **Volume down**, **Toggle mute** |
+| Navigate | **Go back to the home page**, **Go home**, **Go back**, **Move left/right/up/down**, **Press select** |
 | Open an app | **Open Netflix**, **Open YouTube**, **Open Prime Video** |
 
 When the paired TV is asleep or unreachable on the same Wi-Fi, an app-launch request attempts Wi-Fi wake and waits for the remote service before sending the app link. The TV must support wake and app-link launch, and the selected app must be installed. Playback keys depend on the active TV app. Jarvis sends commands locally. Streaming apps still use their own internet connection and accounts.
+
+Try short or casual spoken requests such as **“Jarvis, TV off”**, **“Jarvis, could you go back to the home screen?”**, or **“Jarvis, volume twelve”**. Jarvis shows what it heard and whether it sent the request. **Settings → Pair TV** enables Home, power off and volume. Pairing the TV Companion enables installed app launches. Setting a specific volume uses the TV’s own reported range and confirms the number from the TV.
 
 ## Open any installed app with a launcher
 

@@ -72,4 +72,29 @@ class TvRequestTest {
         assertNull(domain.parse("L"))
         assertNull(domain.parse("F"))
     }
+
+    @Test fun spokenShortcutsAndPoliteRequestsRouteToTheSameActions() {
+        fun request(words: String) = SpokenTvCommands.request(SpokenTvCommands.clean(words))
+        assertEquals(TvRequest.Standby, request("Could you switch the telly off for me?"))
+        assertEquals(TvRequest.Standby, request("TV turn off"))
+        assertEquals(TvRequest.Wake, request("Turn TV on please"))
+        assertEquals(TvRequest.Home, request("go back to the home page"))
+        assertEquals(TvRequest.Home, request("go back to home page"))
+        assertEquals(TvRequest.Back, request("go back"))
+        assertNull(request("please don't turn off the tv"))
+        assertNull(request("turn off the tv and then turn it on"))
+    }
+
+    @Test fun readsExactVolumeInDigitsAndWords() {
+        fun volume(words: String) = SpokenTvCommands.volume(SpokenTvCommands.clean(words))?.level
+        assertEquals(12, volume("set volume 12"))
+        assertEquals(12, volume("please set the tv volume to twelve"))
+        assertEquals(32, volume("volume thirty two"))
+        assertEquals(12, volume("volume one two"))
+        assertEquals(100, volume("volume a hundred"))
+        assertNull(volume("volume 12 percent"))
+        assertNull(volume("set volume -1"))
+        assertNull(volume("set volume 101"))
+        assertNull(volume("don't set volume to 12"))
+    }
 }

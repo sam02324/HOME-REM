@@ -178,23 +178,32 @@ class ClapService : Service() {
         TvWake.request(this, target) { result -> Conversation.add("Double clap · $result") }
     }
 
-    private fun handleVoice(phrase: String, appPackage: String?, trigger: VoiceTrigger) {
+    private fun handleVoice(heard: String, apps: Map<String, String>, trigger: VoiceTrigger) {
         if (!settings.voiceEnabled) return
+        val phrase = SpokenTvCommands.clean(heard)
         if (phrase == "test voice") {
             Conversation.add("Voice test passed. Jarvis heard “${trigger.display}, test voice”.")
             return
         }
-        val target = settings.target ?: return Conversation.add("Voice · Set up your TV in Jarvis Settings first.")
-        val report: (String) -> Unit = { message -> Conversation.add("Voice · $message") }
-        val command = TvRequest.spoken(phrase)
-        val launch = command?.remoteAction as? TvRemoteAction.Launch
+        val appPackage = apps[phrase] ?: phrase.takeIf { it.startsWith("launch ") }?.let {
+            apps["open ${it.removePrefix("launch ")}"]
+        }
+        val command = SpokenTvCommands.request(phrase)
+        val action = SpokenTvCommands.volume(phrase) ?: command?.remoteAction
+        val report: (String) -> Unit = { message -> Conversation.add("Heard “${heard.take(90)}” · $message") }
+        if (appPackage == null && action == null && command != TvRequest.Wake) {
+            report("Try “go home”, “volume twelve”, or “turn the TV off”.")
+            return
+        }
+        val target = settings.target ?: return report("Set up your TV in Jarvis Settings first.")
+        val launch = action as? TvRemoteAction.Launch
         when {
             appPackage != null -> InstalledApps.launch(this, target, appPackage, report)
             launch != null && InstalledApps.paired(this, target) -> InstalledApps.launch(this, target, launch.appName, report)
             command == TvRequest.Wake -> TvWake.request(this, target, report)
-            command?.remoteAction != null -> {
+            action != null -> {
                 if (command == TvRequest.Standby) InstalledApps.cancelLaunch()
-                TvRemote.request(this, target, command.remoteAction, report)
+                TvRemote.request(this, target, action, report)
             }
         }
     }
@@ -225,7 +234,7 @@ class ClapService : Service() {
                         if (lastAt >= 0 && block.at - lastAt != 40L) recognizer.reset()
                         lastAt = block.at
                         recognizer.accept(block.samples)?.let { command ->
-                            main.post { if (running && voiceWorker === this) handleVoice(command, apps[command], trigger) }
+                            main.post { if (running && voiceWorker === this) handleVoice(command, apps, trigger) }
                         }
                     }
                 }
