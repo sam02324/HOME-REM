@@ -2,14 +2,14 @@
 
 Jarvis is an Android TV assistant with a dark chat interface, Wi-Fi wake, playback controls, app launches and hands-free voice commands. It uses Kotlin and Jetpack Compose. TV commands, speech recognition, and optional language interpretation run locally.
 
-[Download Jarvis 1.3 for your phone](https://github.com/sam02324/HOME-REM/releases/download/v1.3.0/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses, pairing and any installed model. Android may require uninstalling an older APK that used a different signing key.
+[Download Jarvis 1.3.1 for your phone](https://github.com/sam02324/HOME-REM/releases/download/v1.3.1/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses, pairing and any installed model. Android may require uninstalling an older APK that used a different signing key.
 
 ## Set up a TV
 
 1. Connect the phone and TV to the same home Wi-Fi. Open **Jarvis → Settings** and enter the TV’s local IP and **Wi-Fi MAC** address. On the Vu, check **Network & Internet** or **About → Status**. Save the settings.
 2. Type **Wake TV** to send a wake signal. For claps, enable **Wake on double clap**, save, and tap **Listen**. Two claps only wake the TV. Leave that switch off to watch the detection counter in Settings without sending a wake request. Adjust **Clap sensitivity** if the counter rises during ordinary room noise.
 3. With the picture on, open **Settings → Pair TV** and enter the six characters shown on the TV. Try **Open Netflix**, **Pause the TV**, or **Turn off the TV**. The remote protocol can report whether a command was sent. Look at the screen to verify what the TV did.
-4. To use voice, enable **Offline voice commands** and tap **Listen**. Wait for **Offline voice ready**, then say **“Jarvis, test voice”** to check recognition before any TV setup. **“Hey Jarvis”** also works. Use **Pause** in the app or its notification to stop listening. After restarting the phone, open Jarvis and start listening again.
+4. To use voice, enable **Offline voice commands** and tap **Listen**. Wait for **Offline voice ready**. The three-bar indicator shows microphone input. Say **“Jarvis, test voice”** to check recognition before any TV setup. **“Hey Jarvis”** also works. Use **Pause** in the app or its notification to stop listening. After restarting the phone, open Jarvis and start listening again.
 
 Type **Check connection** to test reachability. A responding port cannot confirm that the picture is on. After a Wi-Fi interruption, the next command opens a fresh connection. If the router assigns a different TV IP, update it in Settings. Network checks and commands use the home Wi-Fi and do not require internet access.
 

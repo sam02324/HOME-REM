@@ -19,16 +19,19 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.concurrent.ArrayBlockingQueue
+import kotlin.math.sqrt
 
 internal object ClapSession {
     var listening by mutableStateOf(false)
     var detections by mutableStateOf(0)
     var problem by mutableStateOf<String?>(null)
     var voiceStatus by mutableStateOf<String?>(null)
+    var voiceLevel by mutableStateOf<Int?>(null)
 }
 
 class ClapService : Service() {
@@ -85,12 +88,14 @@ class ClapService : Service() {
             if (voiceWorker?.apps != apps) {
                 voiceWorker?.thread?.interrupt()
                 ClapSession.voiceStatus = "Loading offline voice…"
+                ClapSession.voiceLevel = null
                 voiceWorker = VoiceWorker(apps).also { it.thread.start() }
             }
         } else if (!settings.voiceEnabled) {
             voiceWorker?.thread?.interrupt()
             voiceWorker = null
             ClapSession.voiceStatus = null
+            ClapSession.voiceLevel = null
         }
     }
 
@@ -135,7 +140,21 @@ class ClapService : Service() {
                             main.post { if (running) handleDoubleClap() }
                         }
                     }
-                    voiceWorker?.submit(block, heardMs)
+                    voiceWorker?.let { worker ->
+                        worker.submit(block, heardMs)
+                        if (heardMs % 200L == 0L) {
+                            val rms = sqrt(block.sumOf { it.toDouble() * it } / block.size)
+                            val level = when {
+                                rms >= 1_500 -> 3
+                                rms >= 500 -> 2
+                                rms >= 150 -> 1
+                                else -> 0
+                            }
+                            main.post {
+                                if (voiceWorker === worker && ClapSession.voiceLevel != null) ClapSession.voiceLevel = level
+                            }
+                        }
+                    }
                 }
             } finally {
                 audio.release()
@@ -188,10 +207,17 @@ class ClapService : Service() {
         }
 
         private fun recognize() {
+            var started = false
             try {
                 OfflineVoice.open(this@ClapService, apps.keys).use { recognizer ->
+                    started = true
                     blocks.clear()
-                    main.post { if (voiceWorker === this) ClapSession.voiceStatus = "Offline voice ready" }
+                    main.post {
+                        if (voiceWorker === this) {
+                            ClapSession.voiceStatus = "Offline voice ready"
+                            ClapSession.voiceLevel = 0
+                        }
+                    }
                     var lastAt = -1L
                     while (!Thread.currentThread().isInterrupted) {
                         val block = blocks.take()
@@ -204,20 +230,30 @@ class ClapService : Service() {
                 }
             } catch (_: InterruptedException) {
                 // The user paused listening or disabled voice.
-            } catch (_: Exception) {
-                voiceUnavailable()
-            } catch (_: LinkageError) {
-                voiceUnavailable()
-            } catch (_: OutOfMemoryError) {
-                voiceUnavailable()
+            } catch (error: Exception) {
+                voiceUnavailable(error, started)
+            } catch (error: LinkageError) {
+                voiceUnavailable(error, started)
+            } catch (error: OutOfMemoryError) {
+                voiceUnavailable(error, started)
             }
         }
 
-        private fun voiceUnavailable() {
+        private fun voiceUnavailable(error: Throwable, started: Boolean) {
+            val name = error.javaClass.simpleName
+            if (started) Log.w("JarvisVoice", "Offline voice stopped ($name).")
+            else Log.w("JarvisVoice", "Offline voice failed to start on API ${Build.VERSION.SDK_INT}.", error)
+            val status = when (error) {
+                is VoiceStartupException -> error.message.orEmpty()
+                is LinkageError -> "Offline voice couldn’t load the speech library. ($name)"
+                is OutOfMemoryError -> "Offline voice ran out of memory. Close other apps, then tap Pause and Listen."
+                else -> "Offline voice couldn’t continue ($name). Tap Pause and Listen."
+            }
             main.post {
                 if (voiceWorker === this) {
                     voiceWorker = null
-                    ClapSession.voiceStatus = "Voice unavailable. Clap and chat controls still work."
+                    ClapSession.voiceStatus = status
+                    ClapSession.voiceLevel = null
                 }
             }
         }
@@ -249,6 +285,7 @@ class ClapService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
         ClapSession.listening = false
         ClapSession.voiceStatus = null
+        ClapSession.voiceLevel = null
         super.onDestroy()
     }
 

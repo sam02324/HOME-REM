@@ -327,7 +327,21 @@ private fun ChatPane(
 
         Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
             if (!keyboardOpen) Row(Modifier.fillMaxWidth().padding(start = 7.dp, end = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).background(if (ClapSession.listening) colors.primary else colors.outline, CircleShape))
+                val voiceLevel = ClapSession.voiceLevel
+                if (voiceLevel != null) {
+                    Row(
+                        modifier = Modifier.semantics { contentDescription = "Microphone input level" },
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(3) { bar ->
+                            Box(
+                                Modifier.width(2.dp).height((5 + bar * 4).dp)
+                                    .background(if (bar < voiceLevel) colors.primary else colors.outline, CircleShape)
+                            )
+                        }
+                    }
+                } else Box(Modifier.size(7.dp).background(if (ClapSession.listening) colors.primary else colors.outline, CircleShape))
                 Text(
                     if (ClapSession.listening) ClapSession.voiceStatus ?: "Listening for claps" else "Listening paused",
                     Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium,
