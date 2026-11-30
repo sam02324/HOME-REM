@@ -57,7 +57,7 @@ internal object InstalledApps {
         if (!paired(context, tv)) return emptyMap()
         return cached(context, tv).groupBy { normalizedName(it.name) }
             .asSequence().filter { (label, matches) -> label.isNotBlank() && matches.size == 1 }
-            .take(200).associate { (label, apps) -> "jarvis open $label" to apps.single().packageName }
+            .take(200).associate { (label, apps) -> "open $label" to apps.single().packageName }
     }
 
     fun pair(context: Context, tv: WakeTarget, entered: String, done: (Result<List<TvAppEntry>>) -> Unit) {

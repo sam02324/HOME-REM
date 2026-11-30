@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.JarvisTv" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:colorControlNormal">#D0D0D0</item>
+        <item name="android:colorControlActivated">#FFFFFF</item>
+        <item name="android:colorControlHighlight">#444444</item>
+        <item name="android:colorButtonNormal">#303030</item>
+    </style>
+</resources>

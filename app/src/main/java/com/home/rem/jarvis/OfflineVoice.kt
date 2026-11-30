@@ -15,6 +15,7 @@ internal class VoiceStartupException(message: String, cause: Throwable? = null) 
 internal class OfflineVoice private constructor(
     private val model: Model,
     private val recognizer: Recognizer,
+    private val trigger: VoiceTrigger,
     private val phrases: Set<String>,
 ) : Closeable {
     fun reset() = recognizer.reset()
@@ -24,13 +25,16 @@ internal class OfflineVoice private constructor(
         val result = JSONObject(recognizer.result)
         val words = result.optJSONArray("result") ?: return null
         val phrase = result.optString("text")
-        if (words.length() < 3 || phrase !in phrases) return null
-        val wakeIndex = if (phrase.startsWith("hey ")) 1 else 0
-        val wakeConfidence = words.optJSONObject(wakeIndex)?.optDouble("conf", 0.0) ?: 0.0
-        val commandConfidence = (wakeIndex + 1 until words.length()).map { index ->
+        if (phrase !in phrases) return null
+        val prefix = trigger.prefix(phrase) ?: return null
+        val prefixWords = prefix.count { it == ' ' } + 1
+        val firstWakeWord = if (prefix.startsWith("hey ") && prefixWords > 1) 1 else 0
+        if (words.length() <= prefixWords) return null
+        fun confidence(index: Int) =
             words.optJSONObject(index)?.optDouble("conf", 0.0) ?: 0.0
-        }.average()
-        return phrase.takeIf { wakeConfidence >= 0.70 && commandConfidence >= 0.62 }
+        val clearWakePhrase = (firstWakeWord until prefixWords).all { confidence(it) >= 0.70 }
+        val commandConfidence = (prefixWords until words.length()).map(::confidence).average()
+        return trigger.command(phrase).takeIf { clearWakePhrase && commandConfidence >= 0.62 }
     }
 
     override fun close() {
@@ -49,15 +53,15 @@ internal class OfflineVoice private constructor(
             "conf/model.conf" to 290L,
         )
 
-        fun open(context: Context, appPhrases: Set<String>): OfflineVoice {
+        fun open(context: Context, trigger: VoiceTrigger, appCommands: Set<String>): OfflineVoice {
             val model = openModel(context)
             try {
-                val phrases = TvRequest.voicePhrases + appPhrases + appPhrases.map { "hey $it" }
+                val phrases = trigger.phrases(TvRequest.voiceCommands + appCommands + "test voice")
                 val grammar = JSONArray(phrases.toList() + "[unk]").toString()
                 val recognizer = Recognizer(model, 16_000f, grammar)
                 try {
                     recognizer.setWords(true)
-                    return OfflineVoice(model, recognizer, phrases)
+                    return OfflineVoice(model, recognizer, trigger, phrases)
                 } catch (error: Throwable) {
                     runCatching { recognizer.close() }
                     throw error

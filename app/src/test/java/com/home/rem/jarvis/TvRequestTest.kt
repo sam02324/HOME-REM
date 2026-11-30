@@ -40,16 +40,29 @@ class TvRequestTest {
 
     @Test fun typedAndSpokenCommandsReachTheSameAllowlistedControls() {
         assertEquals(TvRequest.Pause, TvRequest.direct(TvRequest.normalize("Could you pause the TV?")))
-        assertEquals(TvRequest.Pause, TvRequest.spoken("jarvis pause the t v"))
+        assertEquals(TvRequest.Pause, TvRequest.spoken("pause the t v"))
         assertEquals(TvRequest.Netflix, TvRequest.direct("turn on the tv and open netflix"))
-        assertEquals(TvRequest.Netflix, TvRequest.spoken("jarvis open netflix"))
+        assertEquals(TvRequest.Netflix, TvRequest.spoken("open netflix"))
         assertEquals(TvRequest.Netflix, TvRequest.interpreted("F"))
         assertEquals(TvRequest.VolumeDown, TvRequest.direct("turn down the volume"))
-        assertEquals(TvRequest.Home, TvRequest.spoken("jarvis go home"))
-        assertNull(TvRequest.spoken("open netflix"))
+        assertEquals(TvRequest.Home, TvRequest.spoken("go home"))
         assertNull(TvRequest.direct("open netflix.com"))
         assertNull(TvRequest.direct("don't open netflix"))
         assertNull(TvRequest.direct("open netflix and turn off the tv"))
+    }
+
+    @Test fun changingTheWakePhraseKeepsTheCommandsAndRejectsThePreviousTrigger() {
+        val trigger = requireNotNull(VoiceTrigger.parse("  Friday   Robot  "))
+        val phrases = trigger.phrases(listOf("pause the tv", "open calendar"))
+        assertTrue("friday robot pause the tv" in phrases)
+        assertTrue("hey friday robot open calendar" in phrases)
+        assertFalse("jarvis pause the tv" in phrases)
+        assertEquals("open calendar", trigger.command("hey friday robot open calendar"))
+        assertNull(trigger.command("open calendar"))
+        assertNull(trigger.command("jarvis open calendar"))
+        assertEquals("pause the tv", VoiceTrigger.Default.command("hey jarvis pause the tv"))
+        assertNull(VoiceTrigger.parse("a".repeat(VoiceTrigger.MaxLength + 1)))
+        assertNull(VoiceTrigger.parse("launchpad 42"))
     }
 
     @Test fun playbackInferenceCannotReturnAnUnrelatedAction() {

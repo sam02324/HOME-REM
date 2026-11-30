@@ -39,17 +39,16 @@ internal enum class TvRequest(val remoteAction: TvRemoteAction? = null) {
         private val appLaunch = Regex(
             "^(?:(?:turn on|wake) (?:the )?tv and )?(?:open|launch|start|put on) (netflix|you ?tube|(?:amazon )?prime video)(?: (?:on (?:the |my )?tv|on the television))?$"
         )
-        private val signedVoice = buildMap {
+        private val voiceRequests = buildMap {
             for (name in listOf("tv", "t v", "television")) {
-                put("jarvis turn on the $name", Wake)
-                put("jarvis turn off the $name", Standby)
-                put("jarvis turn the $name on", Wake)
-                put("jarvis turn the $name off", Standby)
-                put("jarvis pause the $name", Pause)
-                put("jarvis mute the $name", Mute)
+                put("turn on the $name", Wake)
+                put("turn off the $name", Standby)
+                put("turn the $name on", Wake)
+                put("turn the $name off", Standby)
+                put("pause the $name", Pause)
+                put("mute the $name", Mute)
             }
-            val requests = mapOf(
-                "test voice" to Connection,
+            putAll(mapOf(
                 "turn on tv" to Wake, "turn off tv" to Standby, "pause tv" to Pause,
                 "switch on the tv" to Wake, "switch off the tv" to Standby,
                 "switch the tv on" to Wake, "switch the tv off" to Standby,
@@ -61,14 +60,12 @@ internal enum class TvRequest(val remoteAction: TvRemoteAction? = null) {
                 "move up" to Up, "move down" to Down, "move left" to Left, "move right" to Right, "press select" to Select,
                 "open netflix" to Netflix, "launch netflix" to Netflix, "put on netflix" to Netflix,
                 "open youtube" to YouTube, "open you tube" to YouTube, "open prime video" to PrimeVideo,
-            )
-            requests.forEach { (phrase, request) -> put("jarvis $phrase", request) }
-            toMap().forEach { (phrase, request) -> put("hey $phrase", request) }
+            ))
         }
 
-        val voicePhrases: Set<String> get() = signedVoice.keys
+        val voiceCommands: Set<String> get() = voiceRequests.keys
 
-        fun spoken(phrase: String): TvRequest? = signedVoice[phrase]
+        fun spoken(command: String): TvRequest? = voiceRequests[command]
 
         fun normalize(message: String): String =
             message.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?').trimEnd().replace('’', '\'').replace(spaces, " ")

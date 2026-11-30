@@ -40,7 +40,7 @@ class TvSetupActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(44), dp(28), dp(44), dp(28))
-            setBackgroundColor(Color.rgb(30, 32, 33))
+            setBackgroundColor(Color.BLACK)
         }
         setContentView(ScrollView(this).apply { addView(content) })
         content.addView(label("Jarvis TV Companion", 30, bold = true))
@@ -49,7 +49,7 @@ class TvSetupActivity : Activity() {
         content.addView(status)
         pairingCode = label("", 31, bold = true).apply {
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.rgb(169, 224, 202))
+            setTextColor(Color.WHITE)
         }
         content.addView(pairingCode)
         content.addView(label("On the phone, open Jarvis → Settings → Installed TV apps and enter the code shown here.", 17))

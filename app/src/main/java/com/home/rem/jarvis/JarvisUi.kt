@@ -376,7 +376,7 @@ private fun ChatPane(
                 )
                 IconButton(onClick = { send(draft) }, enabled = canSend, modifier = Modifier.size(48.dp)
                     .semantics { contentDescription = "Send" }) {
-                    Box(Modifier.size(36.dp).background(if (canSend) colors.onSurface else Color(0xFF454546), CircleShape),
+                Box(Modifier.size(36.dp).background(if (canSend) colors.onSurface else Color(0xFF454545), CircleShape),
                         contentAlignment = Alignment.Center) {
                         DrawGlyph(Glyph.Send, if (canSend) colors.background else colors.onSurfaceVariant, Modifier.size(21.dp))
                     }
@@ -414,6 +414,8 @@ private fun SettingsPane(
     var mac by rememberSaveable { mutableStateOf(saved?.macAddress.orEmpty()) }
     var clap by rememberSaveable { mutableStateOf(settings.clapEnabled) }
     var voice by rememberSaveable { mutableStateOf(settings.voiceEnabled) }
+    var trigger by remember { mutableStateOf(settings.voiceTrigger) }
+    var settingTrigger by rememberSaveable { mutableStateOf(false) }
     var sensitivity by rememberSaveable { mutableFloatStateOf(settings.clapSensitivity) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     val target = WakeTarget.parse(ip, mac)
@@ -443,10 +445,11 @@ private fun SettingsPane(
         HorizontalDivider(color = colors.outlineVariant)
         Text("Listening", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OptionRow("Wake on double clap", "Two claps only send a wake signal.", clap) { clap = it; applyListening() }
-        OptionRow("Offline voice commands", "Tap Listen, then say “Jarvis, test voice” to check the microphone.", voice) {
+        OptionRow("Offline voice commands", "Tap Listen, then say “${trigger.display}, test voice”.", voice) {
             voice = it
             applyListening()
         }
+        QuickAction("Wake phrase · ${trigger.display}", Modifier.fillMaxWidth()) { settingTrigger = true }
         Column {
             Text("Clap sensitivity", style = MaterialTheme.typography.bodyMedium)
             Slider(
@@ -463,6 +466,12 @@ private fun SettingsPane(
         QuickAction("Installed TV apps", Modifier.fillMaxWidth(), onApps)
         QuickAction("Offline AI", Modifier.fillMaxWidth(), onModel)
         if (Conversation.messages.isNotEmpty()) TextButton(onClick = { clearing = true }) { Text("Clear chat history") }
+    }
+    if (settingTrigger) VoiceTriggerDialog(trigger, onClose = { settingTrigger = false }) { selected ->
+        settings.saveVoiceTrigger(selected)
+        trigger = selected
+        settingTrigger = false
+        onListeningChanged()
     }
     if (clearing) AlertDialog(
         onDismissRequest = { clearing = false }, title = { Text("Clear chat history?") },
@@ -536,7 +545,7 @@ private enum class Glyph { Send, Settings, Forward, Back }
 @Composable
 private fun BrandMark(modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
-    Canvas(modifier.background(Color(0xFF294137), CircleShape)) {
+    Canvas(modifier.background(Color(0xFF202020), CircleShape)) {
         val bar = size.width * 0.06f
         listOf(0.19f, 0.35f, 0.49f, 0.30f, 0.18f).forEachIndexed { index, height ->
             val x = size.width * (0.25f + 0.125f * index)

@@ -62,6 +62,8 @@ internal class WakeSettings(context: Context) {
         get() = prefs.getBoolean("wake_on_clap", false)
     val voiceEnabled: Boolean
         get() = prefs.getBoolean("voice_commands", false)
+    val voiceTrigger: VoiceTrigger
+        get() = prefs.getString("voice_trigger", null)?.let(VoiceTrigger::parse) ?: VoiceTrigger.Default
     val clapSensitivity: Float
         get() = prefs.getFloat("clap_sensitivity", 0.4f).coerceIn(0f, 1f)
 
@@ -74,6 +76,10 @@ internal class WakeSettings(context: Context) {
     fun saveListening(clapEnabled: Boolean, voiceEnabled: Boolean, sensitivity: Float) {
         prefs.edit().putBoolean("wake_on_clap", clapEnabled).putBoolean("voice_commands", voiceEnabled)
             .putFloat("clap_sensitivity", sensitivity.coerceIn(0f, 1f)).apply()
+    }
+
+    fun saveVoiceTrigger(trigger: VoiceTrigger) {
+        prefs.edit().putString("voice_trigger", trigger.spoken).apply()
     }
 }
 

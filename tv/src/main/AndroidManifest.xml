@@ -16,7 +16,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    <application android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false"
+    <application android:theme="@style/Theme.JarvisTv" android:allowBackup="false"
         android:banner="@drawable/jarvis_tv_banner" android:icon="@drawable/jarvis_tv_banner" android:label="Jarvis TV Companion">
         <activity android:name=".TvSetupActivity" android:exported="true">
             <intent-filter>

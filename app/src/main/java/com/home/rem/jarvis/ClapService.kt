@@ -85,11 +85,12 @@ class ClapService : Service() {
         sensitivity = settings.clapSensitivity
         if (settings.voiceEnabled) {
             val apps = settings.target?.let { InstalledApps.voiceNames(this, it) }.orEmpty()
-            if (voiceWorker?.apps != apps) {
+            val trigger = settings.voiceTrigger
+            if (voiceWorker?.apps != apps || voiceWorker?.trigger != trigger) {
                 voiceWorker?.thread?.interrupt()
                 ClapSession.voiceStatus = "Loading offline voice…"
                 ClapSession.voiceLevel = null
-                voiceWorker = VoiceWorker(apps).also { it.thread.start() }
+                voiceWorker = VoiceWorker(apps, trigger).also { it.thread.start() }
             }
         } else if (!settings.voiceEnabled) {
             voiceWorker?.thread?.interrupt()
@@ -177,10 +178,10 @@ class ClapService : Service() {
         TvWake.request(this, target) { result -> Conversation.add("Double clap · $result") }
     }
 
-    private fun handleVoice(phrase: String, appPackage: String?) {
+    private fun handleVoice(phrase: String, appPackage: String?, trigger: VoiceTrigger) {
         if (!settings.voiceEnabled) return
-        if (phrase.removePrefix("hey ") == "jarvis test voice") {
-            Conversation.add("Voice test passed. Jarvis heard “$phrase”.")
+        if (phrase == "test voice") {
+            Conversation.add("Voice test passed. Jarvis heard “${trigger.display}, test voice”.")
             return
         }
         val target = settings.target ?: return Conversation.add("Voice · Set up your TV in Jarvis Settings first.")
@@ -198,7 +199,7 @@ class ClapService : Service() {
         }
     }
 
-    private inner class VoiceWorker(val apps: Map<String, String>) {
+    private inner class VoiceWorker(val apps: Map<String, String>, val trigger: VoiceTrigger) {
         private val blocks = ArrayBlockingQueue<VoiceBlock>(32)
         val thread = Thread(::recognize, "Jarvis offline voice")
 
@@ -209,7 +210,7 @@ class ClapService : Service() {
         private fun recognize() {
             var started = false
             try {
-                OfflineVoice.open(this@ClapService, apps.keys).use { recognizer ->
+                OfflineVoice.open(this@ClapService, trigger, apps.keys).use { recognizer ->
                     started = true
                     blocks.clear()
                     main.post {
@@ -224,7 +225,7 @@ class ClapService : Service() {
                         if (lastAt >= 0 && block.at - lastAt != 40L) recognizer.reset()
                         lastAt = block.at
                         recognizer.accept(block.samples)?.let { command ->
-                            main.post { if (running && voiceWorker === this) handleVoice(command, apps[command.removePrefix("hey ")]) }
+                            main.post { if (running && voiceWorker === this) handleVoice(command, apps[command], trigger) }
                         }
                     }
                 }
