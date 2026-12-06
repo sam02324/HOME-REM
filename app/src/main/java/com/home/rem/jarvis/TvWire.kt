@@ -72,7 +72,7 @@ internal class TvFrames(private val input: InputStream, private val output: Outp
         output.flush()
     }
 
-    /** Returns false when the TV reports standby and must be woken before launching an app. */
+    /** False means the TV already reported standby and no command was sent. */
     fun send(action: TvRemoteAction): Boolean {
         var features = 0
         var volume: Volume? = null
@@ -95,7 +95,13 @@ internal class TvFrames(private val input: InputStream, private val output: Outp
                     when (action) {
                         is TvRemoteAction.Key -> {
                             if (features and KEY == 0) throw UnsupportedTvAction("The TV did not offer remote key controls.")
-                            sendKey(action)
+                            if (action == TvRemoteAction.Key.Standby && features and POWER != 0) {
+                                when (message.child(40)?.number(1)) {
+                                    0 -> return false
+                                    1 -> sendKeyCode(android.view.KeyEvent.KEYCODE_POWER)
+                                    else -> sendKey(action)
+                                }
+                            } else sendKey(action)
                         }
                         is TvRemoteAction.Launch -> {
                             if (features and APP_LINK == 0) throw UnsupportedTvAction("The TV did not offer app launch over Wi-Fi.")
@@ -160,11 +166,13 @@ internal class TvFrames(private val input: InputStream, private val output: Outp
 
     private fun answerPing(ping: TvFields) = write(TvWire().child(9, TvWire().number(1, ping.number(1))))
 
-    private fun sendKey(key: TvRemoteAction.Key) =
-        write(TvWire().child(10, TvWire().number(1, key.code).number(2, 3)))
+    private fun sendKey(key: TvRemoteAction.Key) = sendKeyCode(key.code)
+
+    private fun sendKeyCode(code: Int) =
+        write(TvWire().child(10, TvWire().number(1, code).number(2, 3)))
 
     fun confirmStandby(): Boolean {
-        val deadline = System.nanoTime() + 1_500_000_000L
+        val deadline = System.nanoTime() + 3_000_000_000L
         return try {
             repeat(8) {
                 if (System.nanoTime() >= deadline) return false

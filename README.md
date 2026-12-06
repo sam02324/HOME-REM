@@ -2,7 +2,7 @@
 
 Jarvis is an Android TV assistant with a dark chat interface, Wi-Fi wake, playback controls, app launches and hands-free voice commands. It uses Kotlin and Jetpack Compose. TV commands, speech recognition, and optional language interpretation run locally.
 
-[Download Jarvis 1.5.1 for your phone](https://github.com/sam02324/HOME-REM/releases/download/v1.5.1/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses, pairing and any installed model. Android may require uninstalling an older APK that used a different signing key.
+[Download Jarvis 1.5.2 for your phone](https://github.com/sam02324/HOME-REM/releases/download/v1.5.2/jarvis.apk). The APK supports Android 6 or newer on ARM phones. Install it over the previously signed `jarvis.apk` to keep your addresses, pairing and any installed model. Android may require uninstalling an older APK that used a different signing key.
 
 ## Set up a TV
 

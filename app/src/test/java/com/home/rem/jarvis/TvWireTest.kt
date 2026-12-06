@@ -23,7 +23,7 @@ class TvWireTest {
     }
 
     @Test
-    fun answersTheHandshakeAndSendsOnlyAnExplicitStandbyKey() {
+    fun sendsOneRemotePowerPressWhenTheTvReportsAwake() {
         val request = TvWire().child(1, TvWire().number(1, 0x3FF).text(3, "A".repeat(180)))
         val inbound = frames(request, TvWire().child(2, TvWire()),
             TvWire().child(8, TvWire().number(1, 81)), TvWire().child(40, TvWire().number(1, 1)))
@@ -38,8 +38,23 @@ class TvWireTest {
         assertEquals(547, messages.read().child(2)?.number(1))
         assertEquals(81, messages.read().child(9)?.number(1))
         val key = requireNotNull(messages.read().child(10))
-        assertEquals(223, key.number(1))
+        assertEquals(26, key.number(1))
         assertEquals(3, key.number(2))
+    }
+
+    @Test
+    fun neverTogglesAStandbyTvOrOneWithoutPowerReporting() {
+        for ((features, state, expectedKey) in listOf(Triple(34, 0, null), Triple(2, 1, 223), Triple(34, 2, 223))) {
+            val inbound = frames(TvWire().child(1, TvWire().number(1, features)),
+                TvWire().child(40, TvWire().number(1, state)))
+            val output = ByteArrayOutputStream()
+            assertEquals(expectedKey != null, TvFrames(ByteArrayInputStream(inbound), output).send(TvRemoteAction.Key.Standby))
+            val stream = ByteArrayInputStream(output.toByteArray())
+            val frames = TvFrames(stream, ByteArrayOutputStream())
+            frames.read()
+            if (expectedKey != null) assertEquals(expectedKey, frames.read().child(10)?.number(1))
+            assertEquals(0, stream.available())
+        }
     }
 
     @Test

@@ -109,8 +109,8 @@ internal object TvRemote {
             } else {
                 val response = runCatching {
                     val standbyConfirmed = withLink(app, target) { link ->
-                        link.frames.send(action)
-                        action == TvRemoteAction.Key.Standby && link.confirmStandby()
+                        val sent = link.frames.send(action)
+                        action == TvRemoteAction.Key.Standby && (!sent || link.confirmStandby())
                     }
                     when (action) {
                         TvRemoteAction.Key.Standby -> if (standbyConfirmed) "The TV reported standby."
@@ -276,7 +276,7 @@ internal object TvRemote {
         override fun close() = socket.close()
 
         fun confirmStandby(): Boolean {
-            socket.soTimeout = 1_500
+            socket.soTimeout = 3_000
             return frames.confirmStandby()
         }
 
