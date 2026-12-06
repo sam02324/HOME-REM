@@ -458,7 +458,7 @@ private fun SettingsPane(
         HorizontalDivider(color = colors.outlineVariant)
         Text("Listening", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OptionRow("Wake on double clap", "Two claps only send a wake signal.", clap) { clap = it; applyListening() }
-        OptionRow("Offline voice commands", "Tap Listen, then say “${trigger.display}, test voice”.", voice) {
+        OptionRow("Offline voice commands", "Starts when Jarvis opens. Say “${trigger.display}, test voice”.", voice) {
             voice = it
             applyListening()
         }

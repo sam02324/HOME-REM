@@ -1,6 +1,7 @@
 package com.home.rem.jarvis
 
 import android.content.Context
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
@@ -17,22 +18,20 @@ internal class OfflineVoice private constructor(
     private val recognizer: Recognizer,
     private val trigger: VoiceTrigger,
 ) : Closeable {
-    fun reset() = recognizer.reset()
+    private val decoder = VoiceCommandWindow(trigger)
+
+    fun reset() {
+        decoder.reset()
+        recognizer.reset()
+    }
 
     fun accept(samples: ShortArray): String? {
         if (!recognizer.acceptWaveForm(samples, samples.size)) return null
         val result = JSONObject(recognizer.result)
         val words = result.optJSONArray("result") ?: return null
-        val phrase = result.optString("text")
-        val prefix = trigger.prefix(phrase) ?: return null
-        val prefixWords = prefix.count { it == ' ' } + 1
-        val firstWakeWord = if (prefix.startsWith("hey ") && prefixWords > 1) 1 else 0
-        if (words.length() <= prefixWords) return null
-        fun confidence(index: Int) =
+        return decoder.accept(result.optString("text"), SystemClock.elapsedRealtime()) { index ->
             words.optJSONObject(index)?.optDouble("conf", 0.0) ?: 0.0
-        val clearWakePhrase = (firstWakeWord until prefixWords).all { confidence(it) >= 0.70 }
-        val commandConfidence = (prefixWords until words.length()).map(::confidence).average()
-        return trigger.command(phrase).takeIf { clearWakePhrase && commandConfidence >= 0.62 }
+        }
     }
 
     override fun close() {
@@ -54,7 +53,8 @@ internal class OfflineVoice private constructor(
         fun open(context: Context, trigger: VoiceTrigger, appCommands: Set<String>): OfflineVoice {
             val model = openModel(context)
             try {
-                val phrases = trigger.phrases(SpokenTvCommands.grammar(appCommands))
+                val commands = SpokenTvCommands.grammar(appCommands)
+                val phrases = trigger.phrases(commands) + commands + trigger.prefixes
                 val grammar = JSONArray(phrases.toList() + "[unk]").toString()
                 val recognizer = Recognizer(model, 16_000f, grammar)
                 try {

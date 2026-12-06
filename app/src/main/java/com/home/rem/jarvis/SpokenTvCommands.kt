@@ -42,6 +42,18 @@ internal object SpokenTvCommands {
             .forEach { put(it, TvRequest.Standby) }
         listOf("turn it on", "turn on", "switch on", "power on", "wake up the tv", "wake up tv")
             .forEach { put(it, TvRequest.Wake) }
+        listOf("pause", "pause it", "pause movie", "pause video", "pause the movie", "pause this video")
+            .forEach { put(it, TvRequest.Pause) }
+        listOf("play", "resume", "resume it", "resume the movie", "play the movie", "continue playing", "keep playing")
+            .forEach { put(it, TvRequest.Play) }
+        putAll(mapOf(
+            "turn up the volume" to TvRequest.VolumeUp, "increase the volume" to TvRequest.VolumeUp,
+            "louder" to TvRequest.VolumeUp, "turn down the volume" to TvRequest.VolumeDown,
+            "decrease the volume" to TvRequest.VolumeDown, "quieter" to TvRequest.VolumeDown,
+            "mute" to TvRequest.Mute, "back" to TvRequest.Back, "select" to TvRequest.Select,
+            "okay" to TvRequest.Select, "left" to TvRequest.Left, "right" to TvRequest.Right,
+            "up" to TvRequest.Up, "down" to TvRequest.Down, "wake the tv" to TvRequest.Wake,
+        ))
         for (place in listOf("home", "home page", "home screen", "main menu")) {
             put(place, TvRequest.Home)
             for (direction in listOf("go to", "go back to", "back to", "return to", "open", "exit to")) {

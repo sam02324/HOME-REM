@@ -40,6 +40,7 @@ class ClapService : Service() {
     @Volatile private var running = false
     @Volatile private var sensitivity = 0.4f
     @Volatile private var voiceWorker: VoiceWorker? = null
+    private var captureThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastClapWake = -30_000L
 
@@ -53,7 +54,7 @@ class ClapService : Service() {
         }
         if (running) {
             refreshFeatures()
-            return START_NOT_STICKY
+            return START_STICKY
         }
         if (intent?.action == RELOAD) {
             stopSelf()
@@ -77,8 +78,8 @@ class ClapService : Service() {
         ClapSession.listening = true
         running = true
         refreshFeatures()
-        Thread(::capture, "Jarvis microphone").start()
-        return START_NOT_STICKY
+        captureThread = Thread(::capture, "Jarvis microphone").also { it.start() }
+        return START_STICKY
     }
 
     private fun refreshFeatures() {
@@ -90,7 +91,9 @@ class ClapService : Service() {
                 voiceWorker?.thread?.interrupt()
                 ClapSession.voiceStatus = "Loading offline voice…"
                 ClapSession.voiceLevel = null
-                voiceWorker = VoiceWorker(apps, trigger).also { it.thread.start() }
+                val worker = VoiceWorker(apps, trigger)
+                voiceWorker = worker
+                worker.thread.start()
             }
         } else if (!settings.voiceEnabled) {
             voiceWorker?.thread?.interrupt()
@@ -101,72 +104,91 @@ class ClapService : Service() {
     }
 
     private fun capture() {
-        try {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                throw SecurityException("Microphone permission was revoked")
-            }
-            val rate = 16_000
-            val channels = AudioFormat.CHANNEL_IN_MONO
-            val format = AudioFormat.ENCODING_PCM_16BIT
-            val minimum = AudioRecord.getMinBufferSize(rate, channels, format)
-            check(minimum > 0)
-            val voiceAudio = if (settings.voiceEnabled) runCatching {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, channels, format, maxOf(minimum, 3_200))
-            }.getOrNull() else null
-            val audio = if (voiceAudio?.state == AudioRecord.STATE_INITIALIZED) voiceAudio else {
-                voiceAudio?.release()
-                AudioRecord(MediaRecorder.AudioSource.MIC, rate, channels, format, maxOf(minimum, 3_200))
-            }
+        var delayMs = 1_000L
+        while (running) {
             try {
-                if (!running) return
-                check(audio.state == AudioRecord.STATE_INITIALIZED)
-                audio.startRecording()
-                check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                val frame = ShortArray(rate / 100)
-                val block = ShortArray(frame.size * 4) // Read and feed voice in 40 ms blocks; claps still use 10 ms frames.
-                val detector = ClapDetector()
-                var offset = 0
-                var heardMs = 0L
-                while (running) {
-                    val read = audio.read(block, offset, block.size - offset)
-                    if (!running) break
-                    check(read > 0)
-                    offset += read
-                    if (offset != block.size) continue
-                    offset = 0
-                    for (index in block.indices step frame.size) {
-                        block.copyInto(frame, startIndex = index, endIndex = index + frame.size)
-                        heardMs += 10
-                        if (detector.accept(frame, heardMs, sensitivity)) {
-                            main.post { if (running) handleDoubleClap() }
-                        }
+                captureAudio()
+                return
+            } catch (_: SecurityException) {
+                main.post {
+                    if (running) {
+                        ClapSession.problem = "Allow microphone access in Android settings."
+                        stopSelf()
                     }
-                    voiceWorker?.let { worker ->
-                        worker.submit(block, heardMs)
-                        if (heardMs % 200L == 0L) {
-                            val rms = sqrt(block.sumOf { it.toDouble() * it } / block.size)
-                            val level = when {
-                                rms >= 1_500 -> 3
-                                rms >= 500 -> 2
-                                rms >= 150 -> 1
-                                else -> 0
-                            }
-                            main.post {
-                                if (voiceWorker === worker && ClapSession.voiceLevel != null) ClapSession.voiceLevel = level
-                            }
+                }
+                return
+            } catch (_: RuntimeException) {
+                main.post { if (running) ClapSession.problem = "Microphone interrupted. Jarvis is reconnecting…" }
+                try {
+                    Thread.sleep(delayMs)
+                } catch (_: InterruptedException) {
+                    return
+                }
+                delayMs = (delayMs * 2).coerceAtMost(15_000L)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission") // Checked immediately before opening AudioRecord.
+    private fun captureAudio() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("Microphone permission was revoked")
+        }
+        val rate = 16_000
+        val channels = AudioFormat.CHANNEL_IN_MONO
+        val format = AudioFormat.ENCODING_PCM_16BIT
+        val minimum = AudioRecord.getMinBufferSize(rate, channels, format)
+        check(minimum > 0)
+        val voiceAudio = if (settings.voiceEnabled) runCatching {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, channels, format, maxOf(minimum, 3_200))
+        }.getOrNull() else null
+        val audio = if (voiceAudio?.state == AudioRecord.STATE_INITIALIZED) voiceAudio else {
+            voiceAudio?.release()
+            AudioRecord(MediaRecorder.AudioSource.MIC, rate, channels, format, maxOf(minimum, 3_200))
+        }
+        try {
+            if (!running) return
+            check(audio.state == AudioRecord.STATE_INITIALIZED)
+            audio.startRecording()
+            check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            main.post { if (running) ClapSession.problem = null }
+            val frame = ShortArray(rate / 100)
+            val block = ShortArray(frame.size * 4) // Read and feed voice in 40 ms blocks; claps still use 10 ms frames.
+            val detector = ClapDetector()
+            var offset = 0
+            var heardMs = 0L
+            while (running) {
+                val read = audio.read(block, offset, block.size - offset)
+                if (!running) break
+                check(read > 0)
+                offset += read
+                if (offset != block.size) continue
+                offset = 0
+                for (index in block.indices step frame.size) {
+                    block.copyInto(frame, startIndex = index, endIndex = index + frame.size)
+                    heardMs += 10
+                    if (detector.accept(frame, heardMs, sensitivity)) {
+                        main.post { if (running) handleDoubleClap() }
+                    }
+                }
+                voiceWorker?.let { worker ->
+                    worker.submit(block, heardMs)
+                    if (heardMs % 200L == 0L) {
+                        val rms = sqrt(block.sumOf { it.toDouble() * it } / block.size)
+                        val level = when {
+                            rms >= 1_500 -> 3
+                            rms >= 500 -> 2
+                            rms >= 150 -> 1
+                            else -> 0
+                        }
+                        main.post {
+                            if (voiceWorker === worker && ClapSession.voiceLevel != null) ClapSession.voiceLevel = level
                         }
                     }
                 }
-            } finally {
-                audio.release()
             }
-        } catch (_: RuntimeException) {
-            main.post {
-                if (running) {
-                    ClapSession.problem = "Couldn’t read the microphone. Check permissions or close other apps using it."
-                    stopSelf()
-                }
-            }
+        } finally {
+            audio.release()
         }
     }
 
@@ -209,11 +231,15 @@ class ClapService : Service() {
     }
 
     private inner class VoiceWorker(val apps: Map<String, String>, val trigger: VoiceTrigger) {
-        private val blocks = ArrayBlockingQueue<VoiceBlock>(32)
+        private val blocks = ArrayBlockingQueue<VoiceBlock>(80)
         val thread = Thread(::recognize, "Jarvis offline voice")
 
         fun submit(samples: ShortArray, at: Long) {
-            if (blocks.remainingCapacity() != 0) blocks.offer(VoiceBlock(samples.copyOf(), at))
+            val block = VoiceBlock(samples.copyOf(), at)
+            if (!blocks.offer(block)) {
+                blocks.clear()
+                blocks.offer(block)
+            }
         }
 
         private fun recognize() {
@@ -262,7 +288,11 @@ class ClapService : Service() {
             main.post {
                 if (voiceWorker === this) {
                     voiceWorker = null
-                    ClapSession.voiceStatus = status
+                    val retry = started || error is OutOfMemoryError
+                    ClapSession.voiceStatus = if (retry) "Offline voice interrupted. Retrying in 15 seconds…" else status
+                    if (retry) main.postDelayed({
+                        if (running && settings.voiceEnabled && voiceWorker == null) refreshFeatures()
+                    }, 15_000)
                     ClapSession.voiceLevel = null
                 }
             }
@@ -290,6 +320,8 @@ class ClapService : Service() {
 
     override fun onDestroy() {
         running = false
+        captureThread?.interrupt()
+        main.removeCallbacksAndMessages(null)
         voiceWorker?.thread?.interrupt()
         voiceWorker = null
         wakeLock?.let { if (it.isHeld) it.release() }

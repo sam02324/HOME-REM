@@ -5,7 +5,7 @@ import java.util.Locale
 
 @ConsistentCopyVisibility
 internal data class VoiceTrigger private constructor(val spoken: String) {
-    private val prefixes = if (spoken.startsWith("hey ")) listOf(spoken) else listOf("hey $spoken", spoken)
+    val prefixes = if (spoken.startsWith("hey ")) listOf(spoken) else listOf("hey $spoken", spoken)
     val display: String get() = spoken.replaceFirstChar { it.uppercaseChar() }
 
     fun phrases(commands: Collection<String>): Set<String> =
@@ -33,5 +33,29 @@ internal data class VoiceTrigger private constructor(val spoken: String) {
             val normalized = text.lowercase(Locale.ROOT).trim().replace('’', '\'').replace(whitespace, " ")
             return normalized.takeIf { it.length <= MaxLength && words.matches(it) }?.let(::VoiceTrigger)
         }
+    }
+}
+
+internal class VoiceCommandWindow(private val trigger: VoiceTrigger) {
+    private var expiresAt = -1L
+
+    fun reset() { expiresAt = -1L }
+
+    fun accept(phrase: String, at: Long, confidence: (Int) -> Double): String? {
+        if (phrase.isBlank()) return null
+        val armed = at <= expiresAt
+        reset()
+        val prefix = trigger.prefixes.firstOrNull { phrase == it } ?: trigger.prefix(phrase)
+        if (prefix == null && !armed) return null
+        val words = phrase.split(' ')
+        val count = prefix?.split(' ')?.size ?: 0
+        val first = if (count > 1 && words.first() == "hey") 1 else 0
+        if ((first until count).any { confidence(it) < 0.70 }) return null
+        if (count == words.size) {
+            expiresAt = at + 5_000L
+            return null
+        }
+        if ("[unk]" in words || (count until words.size).map(confidence).average() < 0.62) return null
+        return words.drop(count).joinToString(" ")
     }
 }

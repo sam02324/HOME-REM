@@ -20,8 +20,8 @@ android {
         applicationId = "com.home.rem.jarvis.compat"
         minSdk = 23
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.5.0"
+        versionCode = 13
+        versionName = "1.5.1"
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
             if (providers.gradleProperty("jarvisEmulator").isPresent) abiFilters += "x86_64"

@@ -20,6 +20,7 @@ import java.net.InetSocketAddress
 
 class MainActivity : ComponentActivity() {
     private val settings by lazy { WakeSettings(this) }
+    private var voiceWasEnabled = false
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startListener() }
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) requestNotificationOrStart()
@@ -74,6 +75,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        voiceWasEnabled = settings.voiceEnabled
+        if (voiceWasEnabled && !ClapSession.listening &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startListener()
+        }
+    }
+
     private fun toggleListener() {
         if (ClapSession.listening) stopService(Intent(this, ClapService::class.java))
         else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -93,7 +103,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applySettings() {
+        val justEnabled = settings.voiceEnabled && !voiceWasEnabled
+        voiceWasEnabled = settings.voiceEnabled
         if (ClapSession.listening) startService(Intent(this, ClapService::class.java).setAction(ClapService.RELOAD))
+        else if (justEnabled) toggleListener()
     }
 
     @Suppress("DEPRECATION") // A TV can be on Wi-Fi while mobile data is the default internet connection.

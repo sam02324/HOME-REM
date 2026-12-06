@@ -7,6 +7,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TvRequestTest {
+    @Test fun wakePhraseCanPrecedeOneCommandAcrossAShortPause() {
+        val window = VoiceCommandWindow(requireNotNull(VoiceTrigger.parse("friday")))
+        fun hear(phrase: String, at: Long, score: Double = 0.9) = window.accept(phrase, at) { score }
+        assertNull(hear("pause", 0))
+        assertNull(hear("hey friday", 10))
+        assertEquals("pause", hear("pause", 1500))
+        assertNull(hear("turn off", 1600))
+        assertNull(hear("friday", 2000))
+        assertNull(hear("turn off", 7500))
+        assertNull(hear("friday", 8000, 0.3))
+        assertNull(hear("turn off", 8100))
+        assertEquals("volume twelve", hear("friday volume twelve", 9000))
+        assertNull(hear("friday", 9100))
+        assertNull(hear("[unk] turn off", 9200))
+        assertNull(hear("turn off", 9300))
+    }
+
+    @Test fun commonPlaybackAndNavigationRequestsAreInTheSpeechGrammar() {
+        val grammar = SpokenTvCommands.grammar(emptySet())
+        for ((phrase, action) in mapOf("pause" to TvRequest.Pause, "pause the movie" to TvRequest.Pause,
+            "resume" to TvRequest.Play, "mute" to TvRequest.Mute, "okay" to TvRequest.Select)) {
+            assertTrue(phrase in grammar)
+            assertEquals(action, SpokenTvCommands.request(phrase))
+        }
+    }
+
     @Test fun clearCommandsAndStatusQuestionsWorkWithoutModel() {
         assertEquals(TvRequest.Wake, TvRequest.direct(TvRequest.normalize("  Wake   TV!  ")))
         assertEquals(TvRequest.Standby, TvRequest.direct(TvRequest.normalize("TURN OFF THE TV")))
